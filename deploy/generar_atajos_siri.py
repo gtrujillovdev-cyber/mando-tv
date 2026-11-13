@@ -13,22 +13,28 @@ DEFAULT_OUT = os.path.join(ROOT_DIR, "mando_tv", "shortcuts")
 
 # (slug, nombre_siri, query_string)
 ATAJOS = [
-    # Tele del salón (LG)
+    # Tele del salón (LG) - Frases naturales exactas
     ("lg-on", "Enciende la tele del salón", "action=encender&target=salon"),
     ("lg-off", "Apaga la tele del salón", "action=apagar&target=salon"),
-    ("lg-volup", "Sube la tele del salón", "action=vol_up&target=salon"),
+    ("lg-voldown-vol", "Baja el volumen de la tele del salón", "action=vol_down&target=salon"),
+    ("lg-volup-vol", "Sube el volumen de la tele del salón", "action=vol_up&target=salon"),
     ("lg-voldown", "Baja la tele del salón", "action=vol_down&target=salon"),
+    ("lg-volup", "Sube la tele del salón", "action=vol_up&target=salon"),
+    ("lg-antena3-movistar", "Pon Antena 3 en Movistar en la tele del salón", "action=reproducir&platform=movistar&q=Antena+3&target=salon"),
+    ("lg-antena3", "Pon Antena 3 en la tele del salón", "action=reproducir&platform=movistar&q=Antena+3&target=salon"),
     ("lg-noche", "Modo noche en el salón", "action=noche&target=salon"),
     ("lg-dia", "Modo día en el salón", "action=dia&target=salon"),
     ("lg-cine", "Modo cine en el salón", "action=cine&target=salon"),
     ("lg-nf", "Pon Netflix en el salón", "action=reproducir&platform=netflix&target=salon"),
     ("lg-yt", "Pon YouTube en el salón", "action=reproducir&platform=youtube&target=salon"),
     ("lg-sharp", "Audio por barra en el salón", "action=audio_sharp&target=salon"),
-    # Tele del cuarto (Xiaomi)
+    # Tele del cuarto (Xiaomi) - Frases naturales exactas
     ("xm-on", "Enciende la tele del cuarto", "action=encender&target=cuarto"),
     ("xm-off", "Apaga la tele del cuarto", "action=apagar&target=cuarto"),
-    ("xm-volup", "Sube la tele del cuarto", "action=vol_up&target=cuarto"),
+    ("xm-voldown-vol", "Baja el volumen de la tele del cuarto", "action=vol_down&target=cuarto"),
+    ("xm-volup-vol", "Sube el volumen de la tele del cuarto", "action=vol_up&target=cuarto"),
     ("xm-voldown", "Baja la tele del cuarto", "action=vol_down&target=cuarto"),
+    ("xm-volup", "Sube la tele del cuarto", "action=vol_up&target=cuarto"),
     ("xm-noche", "Modo noche en el cuarto", "action=noche&target=cuarto"),
     ("xm-dia", "Modo día en el cuarto", "action=dia&target=cuarto"),
     ("xm-st", "Pon YouTube en el cuarto", "action=reproducir&platform=smarttube&target=cuarto"),

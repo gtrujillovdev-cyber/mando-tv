@@ -75,7 +75,21 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma == "movistar":
-            if q_clean:
+            DIALES_MOVISTAR = {
+                "la 1": "1", "tve": "1", "1": "1",
+                "la 2": "2", "2": "2",
+                "antena 3": "3", "antena3": "3", "a3": "3", "3": "3",
+                "cuatro": "4", "4": "4",
+                "telecinco": "5", "tele 5": "5", "telecinco hd": "5", "5": "5",
+                "la sexta": "6", "lasexta": "6", "sexta": "6", "6": "6",
+                "movistar plus": "7", "#0": "7", "movistar": "7", "7": "7",
+                "vamos": "8", "#vamos": "8", "8": "8",
+            }
+            dial = DIALES_MOVISTAR.get(q_clean.lower(), None)
+            if dial and dial.isdigit():
+                kc = 7 + int(dial)
+                cmd = f"am start -n com.movistarplus.androidtv/.MainActivity && sleep 2 && input keyevent {kc}"
+            elif q_clean:
                 mv_url = shlex.quote(f"https://ver.movistarplus.es/busqueda?q={q_enc}")
                 cmd = f"am start -a android.intent.action.VIEW -d {mv_url} -n com.movistarplus.androidtv/.MainActivity || am start -n com.movistarplus.androidtv/.MainActivity"
             else:
@@ -116,6 +130,27 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
                 params["query"] = q_clean
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
+        if plataforma == "movistar" and q_clean:
+            DIALES_MOVISTAR = {
+                "la 1": "1", "tve": "1", "1": "1",
+                "la 2": "2", "2": "2",
+                "antena 3": "3", "antena3": "3", "a3": "3", "3": "3",
+                "cuatro": "4", "4": "4",
+                "telecinco": "5", "tele 5": "5", "telecinco hd": "5", "5": "5",
+                "la sexta": "6", "lasexta": "6", "sexta": "6", "6": "6",
+                "movistar plus": "7", "#0": "7", "movistar": "7", "7": "7",
+                "vamos": "8", "#vamos": "8", "8": "8",
+            }
+            dial = DIALES_MOVISTAR.get(q_clean.lower(), None)
+            if dial:
+                def _enviar_dial_lg():
+                    import time
+                    time.sleep(2.5)
+                    lg.run_lg("tecla", {"tecla": dial})
+                    time.sleep(0.3)
+                    lg.run_lg("tecla", {"tecla": "ENTER"})
+                import threading
+                threading.Thread(target=_enviar_dial_lg, daemon=True).start()
 
     if q_clean:
         return f"▶ Buscando '{q_clean}' en {nombre_plat}"

@@ -203,6 +203,7 @@ class MandoHandler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 nombres_sc = {
+                    "master": "Mando TV",
                     "lg-on": "Enciende la tele del salón",
                     "lg-off": "Apaga la tele del salón",
                     "lg-volup": "Sube la tele del salón",

@@ -85,6 +85,116 @@ def construir_plist(nombre: str, url: str) -> dict:
     }
 
 
+def construir_plist_maestro(base_url: str) -> dict:
+    uid_dict = str(uuid.uuid4()).upper()
+    uid_choose = str(uuid.uuid4()).upper()
+    uid_val = str(uuid.uuid4()).upper()
+    uid_url = str(uuid.uuid4()).upper()
+    uid_down = str(uuid.uuid4()).upper()
+    uid_speak = str(uuid.uuid4()).upper()
+
+    dict_items = []
+    for slug, nombre, query in ATAJOS:
+        if "on" in slug:
+            emoji = "⚡"
+        elif "off" in slug:
+            emoji = "⏻"
+        elif "volup" in slug:
+            emoji = "🔊"
+        elif "voldown" in slug:
+            emoji = "🔉"
+        elif "nf" in slug:
+            emoji = "🍿"
+        elif "yt" in slug or "st" in slug:
+            emoji = "📺"
+        elif "sharp" in slug:
+            emoji = "🔈"
+        elif "noche" in slug:
+            emoji = "🌙"
+        elif "status" in slug:
+            emoji = "📊"
+        else:
+            emoji = "▶️"
+        etiqueta = f"{emoji} {nombre}"
+        dict_items.append({
+            "WFItemType": 0,
+            "WFKey": {"Value": {"string": etiqueta}, "WFSerializationType": "WFTextTokenString"},
+            "WFValue": {"Value": {"string": query}, "WFSerializationType": "WFTextTokenString"},
+        })
+
+    prefix = f"{base_url}/api/siri?"
+    return {
+        "WFWorkflowActions": [
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.dictionary",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_dict,
+                    "WFItems": {"Value": {"WFDictionaryFieldValueItems": dict_items}, "WFSerializationType": "WFDictionaryFieldValue"},
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.choosefromlist",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_choose,
+                    "WFChooseFromListActionPrompt": "¿Qué quieres hacer con la tele?",
+                    "WFInput": {"Value": {"OutputUUID": uid_dict, "Type": "ActionOutput"}, "WFSerializationType": "WFTextTokenAttachment"},
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_val,
+                    "WFDictionaryKey": {"Value": {"OutputUUID": uid_choose, "Type": "ActionOutput"}, "WFSerializationType": "WFTextTokenAttachment"},
+                    "WFInput": {"Value": {"OutputUUID": uid_dict, "Type": "ActionOutput"}, "WFSerializationType": "WFTextTokenAttachment"},
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.url",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_url,
+                    "WFURLActionURL": {
+                        "Value": {
+                            "string": f"{prefix}\uFFFC",
+                            "attachmentsByRange": {
+                                f"{{{len(prefix)}, 1}}": {"OutputUUID": uid_val, "Type": "ActionOutput"}
+                            },
+                        },
+                        "WFSerializationType": "WFTextTokenString",
+                    },
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_down,
+                    "WFHTTPMethod": "GET",
+                    "WFURL": {"Value": {"OutputUUID": uid_url, "Type": "ActionOutput"}, "WFSerializationType": "WFTextTokenAttachment"},
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.speaktext",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_speak,
+                    "WFSpeakTextLanguage": "es-ES",
+                    "WFText": {"Value": {"OutputUUID": uid_down, "Type": "ActionOutput"}, "WFSerializationType": "WFTextTokenAttachment"},
+                },
+            },
+        ],
+        "WFWorkflowClientVersion": "900",
+        "WFWorkflowIcon": {
+            "WFWorkflowIconGlyphNumber": 59748,
+            "WFWorkflowIconStartColor": 431817727,
+        },
+        "WFWorkflowImportQuestions": [],
+        "WFWorkflowInputContentItemClasses": [],
+        "WFWorkflowMinimumClientVersion": 900,
+        "WFWorkflowMinimumClientVersionString": "900",
+        "WFWorkflowName": "Mando TV",
+        "WFWorkflowOutputContentItemClasses": [],
+        "WFWorkflowTypes": ["NCWidget", "WatchKit"],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Genera y firma atajos Siri para Mando TV.")
     parser.add_argument("--base-url", default=DEFAULT_BASE, help="URL base del servidor (ej. http://192.168.1.193:8899)")
@@ -113,6 +223,19 @@ def main():
         )
         os.remove(raw_path)
         print(f"[✓] {nombre} -> {signed_path}")
+
+    # Generar y firmar el Atajo Maestro "Mando TV" (todo-en-uno)
+    if not args.filtro or "master" in args.filtro.lower() or "mando" in args.filtro.lower():
+        raw_master = os.path.join(args.out_dir, "master_raw.shortcut")
+        signed_master = os.path.join(args.out_dir, "master.shortcut")
+        with open(raw_master, "wb") as f:
+            plistlib.dump(construir_plist_maestro(base), f, fmt=plistlib.FMT_BINARY)
+        subprocess.run(
+            ["shortcuts", "sign", "--mode", args.mode, "--input", raw_master, "--output", signed_master],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        os.remove(raw_master)
+        print(f"[⭐] Atajo Maestro -> {signed_master}")
         if args.importar:
             import shutil, tempfile
             tmp_named = os.path.join(tempfile.gettempdir(), f"{nombre}.shortcut")

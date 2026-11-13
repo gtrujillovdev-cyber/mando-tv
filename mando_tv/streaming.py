@@ -1,28 +1,108 @@
-"""Lanzador de contenido (SmartTube, Netflix, Prime, Disney+, Movistar+, DAZN...)."""
-from . import discovery
-from . import lg
-from . import xiaomi
+"""Lanzador de contenido universal: Apps de Streaming y Canales TDT / Movistar Plus+."""
 import shlex
+import threading
+import time
 import urllib.parse
+from . import discovery, lg, xiaomi
 from .lg import encender_lg
 from .xiaomi import encender_xiaomi
 
+DIALES_MOVISTAR = {
+    # Canales Generalistas
+    "la 1": "1", "la1": "1", "tve": "1", "1": "1", "primera": "1", "tve 1": "1",
+    "la 2": "2", "la2": "2", "2": "2", "segunda": "2", "tve 2": "2",
+    "antena 3": "3", "antena3": "3", "a3": "3", "3": "3",
+    "cuatro": "4", "4": "4",
+    "telecinco": "5", "tele 5": "5", "telecinco hd": "5", "t5": "5", "5": "5",
+    "la sexta": "6", "lasexta": "6", "sexta": "6", "6": "6",
+    # Canales Movistar y Deportes
+    "movistar plus": "7", "movistar+": "7", "#0": "7", "movistar": "7", "cero": "7", "7": "7",
+    "vamos": "8", "#vamos": "8", "8": "8",
+    "laliga": "52", "la liga": "52", "futbol": "52", "liga": "52", "movistar laliga": "52",
+    "dazn laliga": "53", "dazn liga": "53",
+    "champions": "56", "liga de campeones": "56", "movistar champions": "56",
+    "teledeporte": "64", "tdp": "64",
+    "real madrid tv": "67", "rmtv": "67",
+    "gol": "68", "gol play": "68", "gol tv": "68",
+    # Canales Temáticos TDT
+    "fdf": "26", "factoria de ficcion": "26",
+    "neox": "27",
+    "atreseries": "28", "a3series": "28",
+    "energy": "29",
+    "dmax": "30", "discovery": "30",
+    "mega": "31",
+    "trece": "32", "13": "32",
+    "paramount": "33", "paramount network": "33",
+    "divinity": "34",
+    "nova": "35",
+    "be mad": "36", "bemad": "36",
+    "ten": "38",
+    "24 horas": "112", "canal 24 horas": "112", "noticias": "112",
+    "clan": "115",
+    "boing": "116",
+}
+
+NOMBRES_PLATAFORMAS = {
+    "smarttube": "SmartTube", "youtube": "YouTube", "netflix": "Netflix",
+    "prime": "Prime Video", "amazon": "Prime Video", "disney": "Disney+",
+    "movistar": "Movistar Plus+", "dazn": "DAZN", "spotify": "Spotify",
+    "max": "Max", "hbo": "Max", "appletv": "Apple TV+", "twitch": "Twitch",
+    "atresplayer": "Atresplayer", "rtve": "RTVE Play", "mitele": "Mitele"
+}
+
+APPS_LG = {
+    "smarttube": "youtube.leanback.v4",
+    "youtube": "youtube.leanback.v4",
+    "netflix": "netflix",
+    "prime": "amazon",
+    "amazon": "amazon",
+    "disney": "com.disney.disneyplus-prod",
+    "movistar": "com.telefonica.app.nux",
+    "dazn": "dazn",
+    "spotify": "spotify-beehive",
+    "max": "com.wbd.stream",
+    "hbo": "com.wbd.stream",
+    "appletv": "com.apple.appletv",
+    "twitch": "tv.twitch.tv",
+    "atresplayer": "es.atresmedia.atresplayer",
+    "rtve": "com.rtve.play",
+    "mitele": "es.mediaset.mitele",
+}
+
+APPS_XIAOMI = {
+    "smarttube": "org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity",
+    "youtube": "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity",
+    "netflix": "com.netflix.ninja/.MainActivity",
+    "prime": "com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity",
+    "amazon": "com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity",
+    "disney": "com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity",
+    "movistar": "com.movistarplus.androidtv/.MainActivity",
+    "dazn": "com.dazn/.MainActivity",
+    "spotify": "com.spotify.tv.android/.SpotifyTVActivity",
+    "max": "com.wbd.stream/.MainActivity",
+    "hbo": "com.wbd.stream/.MainActivity",
+    "appletv": "com.apple.atve.androidtv.appletv/.MainActivity",
+    "twitch": "tv.twitch.android.app/.core.MainActivity",
+    "atresplayer": "com.atresplayer.tv/.gui.activities.HomeActivity",
+    "rtve": "es.rtve.rtveplay.tv/.MainActivity",
+    "mitele": "es.mediaset.mitele/.ui.MainActivity",
+}
+
 
 def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str = "xiaomi") -> str:
-    """
-    Lanza contenido en la plataforma indicada (SmartTube, YouTube, Netflix, Prime, Disney+, Movistar+, DAZN)
-    tanto en Xiaomi TV (Android TV intents verificados) como en LG 65" (webOS luna app IDs verificados).
-    """
+    """Lanza apps y canales tanto en Xiaomi TV como en LG 65\"."""
     q_clean = query.strip()
     q_enc = urllib.parse.quote_plus(q_clean) if q_clean else ""
-    nombres = {
-        "smarttube": "SmartTube", "youtube": "YouTube", "netflix": "Netflix",
-        "prime": "Prime Video", "amazon": "Prime Video", "disney": "Disney+",
-        "movistar": "Movistar Plus+", "dazn": "DAZN"
-    }
-    nombre_plat = nombres.get(plataforma, plataforma.capitalize())
 
-    # 1. XIAOMI TV (Android TV Intents)
+    # Si la query coincide con un canal conocido y la plataforma no está definida, usar Movistar
+    q_lower = q_clean.lower()
+    if q_lower in DIALES_MOVISTAR and (not plataforma or plataforma in ["smarttube", "youtube"]):
+        plataforma = "movistar"
+
+    nombre_plat = NOMBRES_PLATAFORMAS.get(plataforma, plataforma.capitalize())
+    dial = DIALES_MOVISTAR.get(q_lower, None)
+
+    # 1. XIAOMI TV (Android TV)
     if target in ["xiaomi", "ambas"]:
         ip_xm = discovery.resolver_ip_xiaomi()
         if not discovery.puerto_abierto(ip_xm, 5555, timeout=0.25):
@@ -30,129 +110,54 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
         else:
             xiaomi.conectar_adb_xiaomi()
 
-        if plataforma == "smarttube":
-            if q_clean:
-                if "youtube.com" in q_clean or "youtu.be" in q_clean:
-                    url_target = q_clean
-                else:
-                    url_target = f"https://www.youtube.com/results?search_query={q_enc}"
-                cmd = f"am start -a android.intent.action.VIEW -d {shlex.quote(url_target)} -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
+        if plataforma == "movistar" and dial:
+            cmds = ["am start -n com.movistarplus.androidtv/.MainActivity", "sleep 2.5"]
+            for d in dial:
+                cmds.append(f"input keyevent {7 + int(d)}")
+                cmds.append("sleep 0.15")
+            cmds.append("input keyevent 66")  # ENTER
+            xiaomi.ejecutar_adb_xiaomi(" && ".join(cmds))
+        elif plataforma in APPS_XIAOMI:
+            comp = APPS_XIAOMI[plataforma]
+            if "/" in comp:
+                xiaomi.ejecutar_adb_xiaomi(f"am start -n {comp}")
             else:
-                cmd = "am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
+                xiaomi.ejecutar_adb_xiaomi(f"am start -n {comp}/.MainActivity")
+        else:
+            xiaomi.ejecutar_adb_xiaomi(f"monkey -p {plataforma} 1")
 
-        elif plataforma == "youtube":
-            if q_clean:
-                yt_url = shlex.quote(f"https://www.youtube.com/results?search_query={q_enc}")
-                cmd = f"am start -a android.intent.action.VIEW -d {yt_url} -n com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity || am start -a android.intent.action.VIEW -d {yt_url}"
-            else:
-                cmd = "am start -n com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity || monkey -p com.google.android.youtube.tv 1"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
-
-        elif plataforma == "netflix":
-            if q_clean:
-                nf_url = shlex.quote(f"https://www.netflix.com/search?q={q_enc}")
-                nf_deep = shlex.quote(f"netflix://search/{q_enc}")
-                cmd = f"am start -a android.intent.action.VIEW -d {nf_url} -n com.netflix.ninja/.MainActivity || am start -a android.intent.action.VIEW -d {nf_deep}"
-            else:
-                cmd = "am start -n com.netflix.ninja/.MainActivity"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
-
-        elif plataforma in ["prime", "amazon"]:
-            if q_clean:
-                pv_url = shlex.quote(f"https://app.primevideo.com/search?phrase={q_enc}")
-                cmd = f"am start -a android.intent.action.VIEW -d {pv_url} -n com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
-            else:
-                cmd = "am start -n com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
-
-        elif plataforma == "disney":
-            if q_clean:
-                dp_url = shlex.quote(f"https://www.disneyplus.com/search?q={q_enc}")
-                cmd = f"am start -a android.intent.action.VIEW -d {dp_url} -n com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
-            else:
-                cmd = "am start -n com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
-
-        elif plataforma == "movistar":
-            DIALES_MOVISTAR = {
-                "la 1": "1", "tve": "1", "1": "1",
-                "la 2": "2", "2": "2",
-                "antena 3": "3", "antena3": "3", "a3": "3", "3": "3",
-                "cuatro": "4", "4": "4",
-                "telecinco": "5", "tele 5": "5", "telecinco hd": "5", "5": "5",
-                "la sexta": "6", "lasexta": "6", "sexta": "6", "6": "6",
-                "movistar plus": "7", "#0": "7", "movistar": "7", "7": "7",
-                "vamos": "8", "#vamos": "8", "8": "8",
-            }
-            dial = DIALES_MOVISTAR.get(q_clean.lower(), None)
-            if dial and dial.isdigit():
-                kc = 7 + int(dial)
-                cmd = f"am start -n com.movistarplus.androidtv/.MainActivity && sleep 2 && input keyevent {kc}"
-            elif q_clean:
-                mv_url = shlex.quote(f"https://ver.movistarplus.es/busqueda?q={q_enc}")
-                cmd = f"am start -a android.intent.action.VIEW -d {mv_url} -n com.movistarplus.androidtv/.MainActivity || am start -n com.movistarplus.androidtv/.MainActivity"
-            else:
-                cmd = "am start -n com.movistarplus.androidtv/.MainActivity"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
-
-        elif plataforma == "dazn":
-            if q_clean:
-                dz_url = shlex.quote(f"dazn://search?query={q_enc}")
-                cmd = f"am start -a android.intent.action.VIEW -d {dz_url} -n com.dazn/.MainActivity || am start -n com.dazn/.MainActivity"
-            else:
-                cmd = "am start -n com.dazn/.MainActivity"
-            xiaomi.ejecutar_adb_xiaomi(cmd)
-
-    # 2. LG 65" (webOS App IDs verificados)
+    # 2. LG 65" (webOS)
     if target in ["lg", "ambas"]:
         ip_lg = discovery.resolver_ip_lg()
         if not discovery.puerto_abierto(ip_lg, 3000, timeout=0.25):
             encender_lg()
             lg.esperar_lg(timeout=12.0)
 
-        mapping_lg = {
-            "smarttube": "youtube.leanback.v4",
-            "youtube": "youtube.leanback.v4",
-            "netflix": "netflix",
-            "prime": "amazon",
-            "amazon": "amazon",
-            "disney": "com.disney.disneyplus-prod",
-            "movistar": "com.telefonica.app.nux",
-            "dazn": "dazn"
-        }
-        app_id = mapping_lg.get(plataforma, "youtube.leanback.v4")
+        app_id = APPS_LG.get(plataforma, "youtube.leanback.v4")
         params = {}
-        if q_clean:
+        if q_clean and not dial:
             if "youtube" in app_id:
                 params["contentTarget"] = f"https://www.youtube.com/results?search_query={q_enc}"
             elif "netflix" in app_id:
                 params["query"] = q_clean
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
-        if plataforma == "movistar" and q_clean:
-            DIALES_MOVISTAR = {
-                "la 1": "1", "tve": "1", "1": "1",
-                "la 2": "2", "2": "2",
-                "antena 3": "3", "antena3": "3", "a3": "3", "3": "3",
-                "cuatro": "4", "4": "4",
-                "telecinco": "5", "tele 5": "5", "telecinco hd": "5", "5": "5",
-                "la sexta": "6", "lasexta": "6", "sexta": "6", "6": "6",
-                "movistar plus": "7", "#0": "7", "movistar": "7", "7": "7",
-                "vamos": "8", "#vamos": "8", "8": "8",
-            }
-            dial = DIALES_MOVISTAR.get(q_clean.lower(), None)
-            if dial:
-                def _enviar_dial_lg():
-                    import time
-                    time.sleep(2.5)
-                    lg.run_lg("tecla", {"tecla": dial})
-                    time.sleep(0.3)
-                    lg.run_lg("tecla", {"tecla": "ENTER"})
-                import threading
-                threading.Thread(target=_enviar_dial_lg, daemon=True).start()
 
-    if q_clean:
-        return f"▶ Buscando '{q_clean}' en {nombre_plat}"
+        # Sintonización secuencial de dial si es canal de Movistar
+        if dial and plataforma == "movistar":
+            def _enviar_dial_lg(digitos: str):
+                time.sleep(2.8)
+                for d in digitos:
+                    lg.run_lg("tecla", {"tecla": d})
+                    time.sleep(0.18)
+                time.sleep(0.3)
+                lg.run_lg("tecla", {"tecla": "ENTER"})
+
+            threading.Thread(target=_enviar_dial_lg, args=(dial,), daemon=True).start()
+
+    if dial:
+        return f"Poniendo {q_clean} (Dial {dial}) en Movistar Plus+"
+    elif q_clean:
+        return f"Buscando '{q_clean}' en {nombre_plat}"
     else:
         return f"Abriendo {nombre_plat}"

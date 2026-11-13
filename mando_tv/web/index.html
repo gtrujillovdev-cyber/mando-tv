@@ -1023,6 +1023,7 @@
         sVol.value = nuevo;
         if (vLbl) vLbl.textContent = nuevo + '%';
         if (lcdVol) lcdVol.textContent = '🔊 ' + nuevo;
+        _ultimoCambioSliderTs = Date.now();
       }
     }
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;

@@ -173,7 +173,7 @@ class MandoHandler(BaseHTTPRequestHandler):
 
                 nombres = {
                     "smarttube": "SmartTube", "netflix": "Netflix", "prime": "Prime Video",
-                    "disney": "Disney+", "movistar": "Movistar Plus+", "dazn": "DAZN", "youtube": "YouTube"
+                    "disney": "Disney+", "movistar": "Movistar Plus", "dazn": "DAZN", "youtube": "YouTube"
                 }
                 nombre_p = nombres.get(platform, platform.capitalize())
                 msg = f"▶ Buscando '{query}' en {nombre_p}" if query else f"Abriendo {nombre_p}"
@@ -443,7 +443,7 @@ class MandoHandler(BaseHTTPRequestHandler):
 
             nombres = {
                 "smarttube": "SmartTube", "netflix": "Netflix", "prime": "Prime Video",
-                "disney": "Disney+", "movistar": "Movistar Plus+", "dazn": "DAZN", "youtube": "YouTube"
+                "disney": "Disney+", "movistar": "Movistar Plus", "dazn": "DAZN", "youtube": "YouTube"
             }
             nombre_p = nombres.get(platform, platform.capitalize())
             def _v():
@@ -451,7 +451,7 @@ class MandoHandler(BaseHTTPRequestHandler):
             threading.Thread(target=_v, daemon=True).start()
             lugar = f" en {disp_nombre}" if target != "ambas" else ""
             if es_canal_tv and q:
-                return f"Poniendo {q} en Movistar Plus+{lugar}."
+                return f"Poniendo {q} en Movistar Plus{lugar}."
             elif q:
                 return f"Poniendo {q} en {nombre_p}{lugar}."
             else:

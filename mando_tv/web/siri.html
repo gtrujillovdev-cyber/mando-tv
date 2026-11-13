@@ -104,16 +104,16 @@
         <span class="text-xl">⚡</span>
         <div>
           <h2 class="text-xs font-black text-sky-400 uppercase tracking-wide">Comandos Estrella (Habla directa)</h2>
-          <p class="text-[10px] text-slate-300">Sin menús intermedios, ejecución instantánea:</p>
+          <p class="text-[10px] text-slate-300">Todos los canales se sintonizan automáticamente en Movistar Plus+:</p>
         </div>
       </div>
       <div class="grid grid-cols-1 gap-2 pt-1">
         <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-sky-500/40">
           <div class="pr-2">
-            <div class="text-[11.5px] font-black text-white">«Oye Siri, pon Antena 3 en Movistar en la tele del salón»</div>
-            <div class="text-[9.5px] text-sky-300">Abre Movistar Plus+ y salta directo al Dial 3</div>
+            <div class="text-[11.5px] font-black text-white">«Oye Siri, pon Antena 3 en la tele del salón»</div>
+            <div class="text-[9.5px] text-sky-300">Abre Movistar Plus+ y sintoniza Antena 3 (Dial 3)</div>
           </div>
-          <a href="/api/shortcut?id=lg-antena3-movistar" class="px-2.5 py-1.5 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10.5px] font-black shadow flex-shrink-0">📲 Añadir</a>
+          <a href="/api/shortcut?id=lg-antena3" class="px-2.5 py-1.5 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10.5px] font-black shadow flex-shrink-0">📲 Añadir</a>
         </div>
         <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 border border-purple-500/40">
           <div class="pr-2">
@@ -184,20 +184,15 @@
   </div>
 
   <script>
-    // Catálogo completo de atajos disponibles
+    // Catálogo completo y limpio de atajos disponibles (Todos los canales en Movistar)
     const ATAJOS = [
-      // CANALES TDT Y MOVISTAR PLUS+ EN EL SALÓN
-      { id: "lg-antena3-movistar", cat: "salon-canales", icon: "📺", phrase: "Pon Antena 3 en Movistar en la tele del salón", desc: "Abre Movistar Plus+ y sintoniza Antena 3 (Dial 3)", query: "action=reproducir&platform=movistar&q=Antena+3&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-antena3", cat: "salon-canales", icon: "📺", phrase: "Pon Antena 3 en la tele del salón", desc: "Sintoniza Antena 3 en Movistar Plus+", query: "action=reproducir&platform=movistar&q=Antena+3&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-la1-movistar", cat: "salon-canales", icon: "📺", phrase: "Pon La 1 en Movistar en la tele del salón", desc: "Sintoniza La 1 de TVE en Movistar Plus+ (Dial 1)", query: "action=reproducir&platform=movistar&q=La+1&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-la1", cat: "salon-canales", icon: "📺", phrase: "Pon La 1 en la tele del salón", desc: "Sintoniza La 1 en Movistar Plus+", query: "action=reproducir&platform=movistar&q=La+1&target=salon", badge: "Salón", color: "sky" },
+      // CANALES DE TELEVISIÓN EN EL SALÓN (SIEMPRE EN MOVISTAR PLUS+)
+      { id: "lg-antena3", cat: "salon-canales", icon: "📺", phrase: "Pon Antena 3 en la tele del salón", desc: "Abre Movistar Plus+ y sintoniza Antena 3 (Dial 3)", query: "action=reproducir&platform=movistar&q=Antena+3&target=salon", badge: "Salón", color: "sky" },
+      { id: "lg-la1", cat: "salon-canales", icon: "📺", phrase: "Pon La 1 en la tele del salón", desc: "Sintoniza La 1 en Movistar Plus+ (Dial 1)", query: "action=reproducir&platform=movistar&q=La+1&target=salon", badge: "Salón", color: "sky" },
       { id: "lg-la2", cat: "salon-canales", icon: "📺", phrase: "Pon La 2 en la tele del salón", desc: "Sintoniza La 2 en Movistar Plus+ (Dial 2)", query: "action=reproducir&platform=movistar&q=La+2&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-cuatro-movistar", cat: "salon-canales", icon: "📺", phrase: "Pon Cuatro en Movistar en la tele del salón", desc: "Sintoniza Cuatro en Movistar Plus+ (Dial 4)", query: "action=reproducir&platform=movistar&q=Cuatro&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-cuatro", cat: "salon-canales", icon: "📺", phrase: "Pon Cuatro en la tele del salón", desc: "Sintoniza Cuatro en Movistar Plus+", query: "action=reproducir&platform=movistar&q=Cuatro&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-telecinco-movistar", cat: "salon-canales", icon: "📺", phrase: "Pon Telecinco en Movistar en la tele del salón", desc: "Sintoniza Telecinco en Movistar Plus+ (Dial 5)", query: "action=reproducir&platform=movistar&q=Telecinco&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-telecinco", cat: "salon-canales", icon: "📺", phrase: "Pon Telecinco en la tele del salón", desc: "Sintoniza Telecinco en Movistar Plus+", query: "action=reproducir&platform=movistar&q=Telecinco&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-lasexta-movistar", cat: "salon-canales", icon: "📺", phrase: "Pon La Sexta en Movistar en la tele del salón", desc: "Sintoniza La Sexta en Movistar Plus+ (Dial 6)", query: "action=reproducir&platform=movistar&q=La+Sexta&target=salon", badge: "Salón", color: "sky" },
-      { id: "lg-lasexta", cat: "salon-canales", icon: "📺", phrase: "Pon La Sexta en la tele del salón", desc: "Sintoniza La Sexta en Movistar Plus+", query: "action=reproducir&platform=movistar&q=La+Sexta&target=salon", badge: "Salón", color: "sky" },
+      { id: "lg-cuatro", cat: "salon-canales", icon: "📺", phrase: "Pon Cuatro en la tele del salón", desc: "Sintoniza Cuatro en Movistar Plus+ (Dial 4)", query: "action=reproducir&platform=movistar&q=Cuatro&target=salon", badge: "Salón", color: "sky" },
+      { id: "lg-telecinco", cat: "salon-canales", icon: "📺", phrase: "Pon Telecinco en la tele del salón", desc: "Sintoniza Telecinco en Movistar Plus+ (Dial 5)", query: "action=reproducir&platform=movistar&q=Telecinco&target=salon", badge: "Salón", color: "sky" },
+      { id: "lg-lasexta", cat: "salon-canales", icon: "📺", phrase: "Pon La Sexta en la tele del salón", desc: "Sintoniza La Sexta en Movistar Plus+ (Dial 6)", query: "action=reproducir&platform=movistar&q=La+Sexta&target=salon", badge: "Salón", color: "sky" },
       { id: "lg-movistar", cat: "salon-canales", icon: "📺", phrase: "Pon Movistar Plus en la tele del salón", desc: "Sintoniza el canal Movistar Plus+ (Dial 7)", query: "action=reproducir&platform=movistar&q=Movistar+Plus&target=salon", badge: "Salón", color: "sky" },
       { id: "lg-vamos", cat: "salon-canales", icon: "⚽", phrase: "Pon Vamos en la tele del salón", desc: "Sintoniza canal #Vamos (Dial 8)", query: "action=reproducir&platform=movistar&q=Vamos&target=salon", badge: "Salón", color: "sky" },
       { id: "lg-laliga", cat: "salon-canales", icon: "⚽", phrase: "Pon LaLiga en la tele del salón", desc: "Sintoniza canal Movistar LaLiga (Dial 52)", query: "action=reproducir&platform=movistar&q=LaLiga&target=salon", badge: "Salón", color: "sky" },
@@ -230,11 +225,15 @@
       { id: "xm-off", cat: "cuarto", icon: "🔌", phrase: "Apaga la tele del cuarto", desc: "Standby seguro conservando conexión Wi-Fi", query: "action=apagar&target=cuarto", badge: "Cuarto", color: "rose" },
       { id: "xm-voldown-vol", cat: "cuarto", icon: "🔉", phrase: "Baja el volumen de la tele del cuarto", desc: "Baja el volumen en la Xiaomi", query: "action=vol_down&target=cuarto", badge: "Cuarto", color: "purple" },
       { id: "xm-volup-vol", cat: "cuarto", icon: "🔊", phrase: "Sube el volumen de la tele del cuarto", desc: "Sube el volumen en la Xiaomi", query: "action=vol_up&target=cuarto", badge: "Cuarto", color: "purple" },
-      { id: "xm-antena3", cat: "cuarto", icon: "📺", phrase: "Pon Antena 3 en la tele del cuarto", desc: "Canal Antena 3 en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=Antena+3&target=cuarto", badge: "Cuarto", color: "orange" },
-      { id: "xm-la1", cat: "cuarto", icon: "📺", phrase: "Pon La 1 en la tele del cuarto", desc: "Canal La 1 en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=La+1&target=cuarto", badge: "Cuarto", color: "orange" },
-      { id: "xm-telecinco", cat: "cuarto", icon: "📺", phrase: "Pon Telecinco en la tele del cuarto", desc: "Canal Telecinco en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=Telecinco&target=cuarto", badge: "Cuarto", color: "orange" },
-      { id: "xm-lasexta", cat: "cuarto", icon: "📺", phrase: "Pon La Sexta en la tele del cuarto", desc: "Canal La Sexta en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=La+Sexta&target=cuarto", badge: "Cuarto", color: "orange" },
-      { id: "xm-cuatro", cat: "cuarto", icon: "📺", phrase: "Pon Cuatro en la tele del cuarto", desc: "Canal Cuatro en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=Cuatro&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-noche", cat: "cuarto", icon: "🌙", phrase: "Modo noche en la tele del cuarto", desc: "Brillo al mínimo y temporizador 90 minutos", query: "action=noche&target=cuarto", badge: "Cuarto", color: "indigo" },
+      { id: "xm-dia", cat: "cuarto", icon: "☀️", phrase: "Modo día en la tele del cuarto", desc: "Restaura el brillo normal de la tele", query: "action=dia&target=cuarto", badge: "Cuarto", color: "amber" },
+      { id: "xm-antena3", cat: "cuarto", icon: "📺", phrase: "Pon Antena 3 en la tele del cuarto", desc: "Sintoniza Antena 3 en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=Antena+3&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-la1", cat: "cuarto", icon: "📺", phrase: "Pon La 1 en la tele del cuarto", desc: "Sintoniza La 1 en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=La+1&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-la2", cat: "cuarto", icon: "📺", phrase: "Pon La 2 en la tele del cuarto", desc: "Sintoniza La 2 en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=La+2&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-cuatro", cat: "cuarto", icon: "📺", phrase: "Pon Cuatro en la tele del cuarto", desc: "Sintoniza Cuatro en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=Cuatro&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-telecinco", cat: "cuarto", icon: "📺", phrase: "Pon Telecinco en la tele del cuarto", desc: "Sintoniza Telecinco en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=Telecinco&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-lasexta", cat: "cuarto", icon: "📺", phrase: "Pon La Sexta en la tele del cuarto", desc: "Sintoniza La Sexta en Movistar en la tele del cuarto", query: "action=reproducir&platform=movistar&q=La+Sexta&target=cuarto", badge: "Cuarto", color: "orange" },
+      { id: "xm-movistar", cat: "cuarto", icon: "📺", phrase: "Pon Movistar en la tele del cuarto", desc: "Abre Movistar Plus+ en la tele del cuarto", query: "action=reproducir&platform=movistar&target=cuarto", badge: "Cuarto", color: "orange" },
       { id: "xm-st", cat: "cuarto", icon: "▶️", phrase: "Pon SmartTube en la tele del cuarto", desc: "Abre SmartTube (YouTube sin publicidad)", query: "action=reproducir&platform=smarttube&target=cuarto", badge: "Cuarto", color: "red" },
       { id: "xm-yt", cat: "cuarto", icon: "▶️", phrase: "Pon YouTube en la tele del cuarto", desc: "Abre la aplicación oficial de YouTube", query: "action=reproducir&platform=youtube&target=cuarto", badge: "Cuarto", color: "red" },
       { id: "xm-nf", cat: "cuarto", icon: "🍿", phrase: "Pon Netflix en la tele del cuarto", desc: "Abre Netflix en la tele del cuarto", query: "action=reproducir&platform=netflix&target=cuarto", badge: "Cuarto", color: "red" },
@@ -243,7 +242,6 @@
       { id: "xm-disney", cat: "cuarto", icon: "🏰", phrase: "Pon Disney en la tele del cuarto", desc: "Abre Disney+ en la tele del cuarto", query: "action=reproducir&platform=disney&target=cuarto", badge: "Cuarto", color: "indigo" },
       { id: "xm-max", cat: "cuarto", icon: "🎬", phrase: "Pon Max en la tele del cuarto", desc: "Abre Max (HBO) en la tele del cuarto", query: "action=reproducir&platform=max&target=cuarto", badge: "Cuarto", color: "purple" },
       { id: "xm-dazn", cat: "cuarto", icon: "🥊", phrase: "Pon DAZN en la tele del cuarto", desc: "Abre DAZN Deportes en la tele del cuarto", query: "action=reproducir&platform=dazn&target=cuarto", badge: "Cuarto", color: "yellow" },
-      { id: "xm-noche", cat: "cuarto", icon: "🌙", phrase: "Modo noche en la tele del cuarto", desc: "Brillo al mínimo y temporizador 90 minutos", query: "action=noche&target=cuarto", badge: "Cuarto", color: "indigo" },
 
       // AMBAS TELES
       { id: "ambas-on", cat: "ambas", icon: "⚡", phrase: "Enciende las teles", desc: "Enciende salón y cuarto a la vez", query: "action=encender&target=ambas", badge: "Ambas", color: "emerald" },

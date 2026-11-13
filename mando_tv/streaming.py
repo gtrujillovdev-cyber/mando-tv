@@ -90,17 +90,30 @@ APPS_XIAOMI = {
 
 
 def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str = "xiaomi") -> str:
-    """Lanza apps y canales tanto en Xiaomi TV como en LG 65\"."""
+    """Lanza apps y canales tanto en Xiaomi TV como en LG 65\". Todos los canales se dirigen siempre a Movistar Plus+."""
     q_clean = query.strip()
     q_enc = urllib.parse.quote_plus(q_clean) if q_clean else ""
 
-    # Si la query coincide con un canal conocido y la plataforma no está definida, usar Movistar
     q_lower = q_clean.lower()
-    if q_lower in DIALES_MOVISTAR and (not plataforma or plataforma in ["smarttube", "youtube"]):
+    # Limpieza de prefijos comunes de voz en español
+    for pref in ["el canal ", "canal ", "dial ", "el dial ", "pon el canal ", "pon canal "]:
+        if q_lower.startswith(pref):
+            q_lower = q_lower[len(pref):].strip()
+            break
+
+    # Detección de canal de televisión
+    dial = DIALES_MOVISTAR.get(q_lower, None)
+    if not dial and q_lower.isdigit():
+        dial = q_lower
+
+    # REGLA OBLIGATORIA: Todo canal de televisión se reproduce siempre a través de Movistar Plus+
+    es_canal_tv = (dial is not None) or (plataforma.lower() in ["movistar", "tdt", "tv", "tele", "canal", "television"])
+    if es_canal_tv:
         plataforma = "movistar"
+        if not dial and q_clean in DIALES_MOVISTAR:
+            dial = DIALES_MOVISTAR[q_clean]
 
     nombre_plat = NOMBRES_PLATAFORMAS.get(plataforma, plataforma.capitalize())
-    dial = DIALES_MOVISTAR.get(q_lower, None)
 
     # 1. XIAOMI TV (Android TV)
     if target in ["xiaomi", "ambas"]:

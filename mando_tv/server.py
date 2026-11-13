@@ -204,34 +204,29 @@ class MandoHandler(BaseHTTPRequestHandler):
                     return
                 nombres_sc = {
                     "master": "Mando TV",
-                    # Salón
+                    # Salón - Control & Audio
                     "lg-on": "Enciende la tele del salón",
                     "lg-off": "Apaga la tele del salón",
                     "lg-volup-vol": "Sube el volumen de la tele del salón",
                     "lg-voldown-vol": "Baja el volumen de la tele del salón",
-                    "lg-volup": "Sube la tele del salón",
-                    "lg-voldown": "Baja la tele del salón",
                     "lg-mute": "Silencia la tele del salón",
                     "lg-sharp": "Audio por barra en el salón",
                     "lg-noche": "Modo noche en la tele del salón",
                     "lg-dia": "Modo día en la tele del salón",
                     "lg-cine": "Modo cine en la tele del salón",
-                    "lg-antena3-movistar": "Pon Antena 3 en Movistar en la tele del salón",
+                    # Salón - Canales (Siempre en Movistar Plus+)
                     "lg-antena3": "Pon Antena 3 en la tele del salón",
-                    "lg-la1-movistar": "Pon La 1 en Movistar en la tele del salón",
                     "lg-la1": "Pon La 1 en la tele del salón",
                     "lg-la2": "Pon La 2 en la tele del salón",
-                    "lg-cuatro-movistar": "Pon Cuatro en Movistar en la tele del salón",
                     "lg-cuatro": "Pon Cuatro en la tele del salón",
-                    "lg-telecinco-movistar": "Pon Telecinco en Movistar en la tele del salón",
                     "lg-telecinco": "Pon Telecinco en la tele del salón",
-                    "lg-lasexta-movistar": "Pon La Sexta en Movistar en la tele del salón",
                     "lg-lasexta": "Pon La Sexta en la tele del salón",
                     "lg-movistar": "Pon Movistar Plus en la tele del salón",
                     "lg-vamos": "Pon Vamos en la tele del salón",
                     "lg-laliga": "Pon LaLiga en la tele del salón",
                     "lg-champions": "Pon la Champions en la tele del salón",
                     "lg-teledeporte": "Pon Teledeporte en la tele del salón",
+                    # Salón - Apps
                     "lg-nf": "Pon Netflix en la tele del salón",
                     "lg-yt": "Pon YouTube en la tele del salón",
                     "lg-spotify": "Pon Spotify en la tele del salón",
@@ -240,24 +235,25 @@ class MandoHandler(BaseHTTPRequestHandler):
                     "lg-max": "Pon Max en la tele del salón",
                     "lg-dazn": "Pon DAZN en la tele del salón",
                     "lg-appletv": "Pon Apple TV en la tele del salón",
-                    # Cuarto
+                    # Cuarto - Control & Audio
                     "xm-on": "Enciende la tele del cuarto",
                     "xm-off": "Apaga la tele del cuarto",
                     "xm-volup-vol": "Sube el volumen de la tele del cuarto",
                     "xm-voldown-vol": "Baja el volumen de la tele del cuarto",
-                    "xm-volup": "Sube la tele del cuarto",
-                    "xm-voldown": "Baja la tele del cuarto",
                     "xm-noche": "Modo noche en la tele del cuarto",
                     "xm-dia": "Modo día en la tele del cuarto",
+                    # Cuarto - Canales (Siempre en Movistar)
+                    "xm-antena3": "Pon Antena 3 en la tele del cuarto",
+                    "xm-la1": "Pon La 1 en la tele del cuarto",
+                    "xm-la2": "Pon La 2 en la tele del cuarto",
+                    "xm-cuatro": "Pon Cuatro en la tele del cuarto",
+                    "xm-telecinco": "Pon Telecinco en la tele del cuarto",
+                    "xm-lasexta": "Pon La Sexta en la tele del cuarto",
+                    "xm-movistar": "Pon Movistar en la tele del cuarto",
+                    # Cuarto - Apps
                     "xm-st": "Pon SmartTube en la tele del cuarto",
                     "xm-yt": "Pon YouTube en la tele del cuarto",
                     "xm-nf": "Pon Netflix en la tele del cuarto",
-                    "xm-movistar": "Pon Movistar en la tele del cuarto",
-                    "xm-antena3": "Pon Antena 3 en la tele del cuarto",
-                    "xm-la1": "Pon La 1 en la tele del cuarto",
-                    "xm-telecinco": "Pon Telecinco en la tele del cuarto",
-                    "xm-lasexta": "Pon La Sexta en la tele del cuarto",
-                    "xm-cuatro": "Pon Cuatro en la tele del cuarto",
                     "xm-spotify": "Pon Spotify en la tele del cuarto",
                     "xm-prime": "Pon Prime Video en la tele del cuarto",
                     "xm-disney": "Pon Disney en la tele del cuarto",
@@ -433,7 +429,18 @@ class MandoHandler(BaseHTTPRequestHandler):
             threading.Thread(target=_as, daemon=True).start()
             return "Audio cambiado a la barra de sonido Sharp."
 
-        elif action in ["ver", "buscar", "poner", "reproducir"]:
+        elif action in ["ver", "buscar", "poner", "reproducir", "canal"]:
+            from .streaming import DIALES_MOVISTAR
+            q_clean = q.strip().lower()
+            for pref in ["el canal ", "canal ", "dial ", "el dial ", "pon el canal ", "pon canal "]:
+                if q_clean.startswith(pref):
+                    q_clean = q_clean[len(pref):].strip()
+                    break
+
+            es_canal_tv = (q_clean in DIALES_MOVISTAR) or (q_clean.isdigit() and int(q_clean) in [int(v) for v in DIALES_MOVISTAR.values()]) or (platform.lower() in ["movistar", "tdt", "tv", "tele", "canal", "television"])
+            if es_canal_tv:
+                platform = "movistar"
+
             nombres = {
                 "smarttube": "SmartTube", "netflix": "Netflix", "prime": "Prime Video",
                 "disney": "Disney+", "movistar": "Movistar Plus+", "dazn": "DAZN", "youtube": "YouTube"
@@ -443,7 +450,9 @@ class MandoHandler(BaseHTTPRequestHandler):
                 reproducir_streaming(q, platform, target)
             threading.Thread(target=_v, daemon=True).start()
             lugar = f" en {disp_nombre}" if target != "ambas" else ""
-            if q:
+            if es_canal_tv and q:
+                return f"Poniendo {q} en Movistar Plus+{lugar}."
+            elif q:
                 return f"Poniendo {q} en {nombre_p}{lugar}."
             else:
                 return f"Abriendo {nombre_p}{lugar}."

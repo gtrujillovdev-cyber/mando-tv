@@ -172,10 +172,13 @@ class MandoHandler(BaseHTTPRequestHandler):
                 threading.Thread(target=_do_stream, daemon=True).start()
 
                 nombres = {
-                    "smarttube": "SmartTube", "netflix": "Netflix", "prime": "Prime Video",
-                    "disney": "Disney+", "movistar": "Movistar Plus", "dazn": "DAZN", "youtube": "YouTube"
+                    "smarttube": "SmartTube", "youtube": "YouTube", "netflix": "Netflix",
+                    "prime": "Prime Video", "amazon": "Prime Video", "disney": "Disney+",
+                    "movistar": "Movistar Plus", "dazn": "DAZN", "spotify": "Spotify",
+                    "max": "Max", "hbo": "Max", "appletv": "Apple TV+", "twitch": "Twitch",
+                    "atresplayer": "Atresplayer", "rtve": "RTVE Play", "mitele": "Mitele",
                 }
-                nombre_p = nombres.get(platform, platform.capitalize())
+                nombre_p = nombres.get(platform.lower(), platform.capitalize())
                 msg = f"▶ Buscando '{query}' en {nombre_p}" if query else f"Abriendo {nombre_p}"
 
                 self._enviar_respuesta(json.dumps({"ok": True, "mensaje": msg}).encode("utf-8"), "application/json")
@@ -442,10 +445,13 @@ class MandoHandler(BaseHTTPRequestHandler):
                 platform = "movistar"
 
             nombres = {
-                "smarttube": "SmartTube", "netflix": "Netflix", "prime": "Prime Video",
-                "disney": "Disney+", "movistar": "Movistar Plus", "dazn": "DAZN", "youtube": "YouTube"
+                "smarttube": "SmartTube", "youtube": "YouTube", "netflix": "Netflix",
+                "prime": "Prime Video", "amazon": "Prime Video", "disney": "Disney+",
+                "movistar": "Movistar Plus", "dazn": "DAZN", "spotify": "Spotify",
+                "max": "Max", "hbo": "Max", "appletv": "Apple TV+", "twitch": "Twitch",
+                "atresplayer": "Atresplayer", "rtve": "RTVE Play", "mitele": "Mitele",
             }
-            nombre_p = nombres.get(platform, platform.capitalize())
+            nombre_p = nombres.get(platform.lower(), platform.capitalize())
             def _v():
                 reproducir_streaming(q, platform, target)
             threading.Thread(target=_v, daemon=True).start()

@@ -13,7 +13,7 @@ def main():
     import sys
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.path.insert(0, base_dir)
-    from deploy.generar_atajos_siri import ATAJOS
+    from deploy.generar_atajos_siri import ATAJOS, ATAJOS_BUSQUEDA
 
     shortcuts_dir = os.path.join(base_dir, "mando_tv", "shortcuts")
     temp_dir = "/tmp/mando_tv_import"
@@ -24,7 +24,7 @@ def main():
     actuales = {norm(s) for s in res.stdout.strip().split(',') if s.strip()}
 
     # Siempre instala todos para actualizar URLs aunque el nombre ya exista
-    pendientes = [(slug, nombre) for slug, nombre, _ in ATAJOS]
+    pendientes = [(slug, nombre) for slug, nombre, _ in ATAJOS] + [(slug, nombre) for slug, nombre, _, _ in ATAJOS_BUSQUEDA]
     print(f"Total catálogo: {len(ATAJOS)} | Ya en Mac: {len(actuales)} | Instalando/actualizando: {len(pendientes)}")
 
     # 2. Instalar/reemplazar cada atajo

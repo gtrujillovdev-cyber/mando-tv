@@ -158,7 +158,11 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
             if "youtube" in app_id:
                 params["contentTarget"] = f"https://www.youtube.com/results?search_query={q_enc}"
             elif "netflix" in app_id:
-                params["query"] = q_clean
+                params["contentTarget"] = f"nflx://www.netflix.com/search?q={q_enc}"
+            elif "prime" in app_id or "amazon" in app_id:
+                params["contentTarget"] = f"https://www.amazon.es/s?k={q_enc}"
+            elif "disney" in app_id:
+                params["contentTarget"] = f"https://www.disneyplus.com/search/{q_enc}"
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
 
@@ -167,10 +171,13 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
             def _secuencia_movistar_lg(digitos: str = None):
                 # 1. Esperar a que Movistar abra y cargue la pantalla de perfiles
                 time.sleep(2.5)
-                # 2. Seleccionar perfil 'Hogar' (ENTER)
+                # 2. Forzar renovación del socket de puntero: webOS lo invalida al cambiar de app
+                #    sin avisar; si no se renueva, todas las pulsaciones se pierden en silencio.
+                lg.run_lg("reset_ptr", {})
+                # 3. Seleccionar perfil 'Hogar' (ENTER)
                 lg.run_lg("tecla", {"tecla": "ENTER"})
 
-                # 3. Si se pidió un canal concreto, esperar a que cargue el entorno Hogar y marcar dial
+                # 4. Si se pidió un canal concreto, esperar a que cargue el entorno Hogar y marcar dial
                 if digitos:
                     time.sleep(1.5)
                     for d in digitos:

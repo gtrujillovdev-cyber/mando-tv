@@ -80,6 +80,91 @@ ATAJOS = [
     ("ambas-status", "Estado de las teles", "action=status"),
 ]
 
+# Atajos dinámicos con Ask for Input: (slug, nombre, query_base_sin_q, prompt)
+# El parámetro &q= se añade al final; Siri pregunta al usuario el contenido.
+ATAJOS_BUSQUEDA = [
+    # Salón (LG 65")
+    ("busca-salon-yt",    "Busca en YouTube en el salón",    "action=reproducir&platform=youtube&target=salon&q=",    "¿Qué busco en YouTube?"),
+    ("busca-salon-nf",    "Busca en Netflix en el salón",    "action=reproducir&platform=netflix&target=salon&q=",    "¿Qué busco en Netflix?"),
+    ("busca-salon-prime", "Busca en Prime Video en el salón","action=reproducir&platform=prime&target=salon&q=",      "¿Qué busco en Prime Video?"),
+    ("busca-salon-disney","Busca en Disney en el salón",     "action=reproducir&platform=disney&target=salon&q=",    "¿Qué busco en Disney+?"),
+    ("busca-salon-max",   "Busca en Max en el salón",        "action=reproducir&platform=max&target=salon&q=",       "¿Qué busco en Max?"),
+    # Cuarto (Xiaomi)
+    ("busca-cuarto-yt",   "Busca en YouTube en el cuarto",   "action=reproducir&platform=youtube&target=cuarto&q=",  "¿Qué busco en YouTube?"),
+    ("busca-cuarto-nf",   "Busca en Netflix en el cuarto",   "action=reproducir&platform=netflix&target=cuarto&q=",  "¿Qué busco en Netflix?"),
+    ("busca-cuarto-prime","Busca en Prime Video en el cuarto","action=reproducir&platform=prime&target=cuarto&q=",   "¿Qué busco en Prime Video?"),
+    ("busca-cuarto-disney","Busca en Disney en el cuarto",   "action=reproducir&platform=disney&target=cuarto&q=",   "¿Qué busco en Disney+?"),
+]
+
+
+def construir_plist_busqueda(nombre: str, base_url_sin_q: str, prompt: str) -> dict:
+    """Plist con Ask-for-Input: Siri pregunta qué buscar y lo añade como &q= en la URL."""
+    uid_ask = str(uuid.uuid4()).upper()
+    uid_url = str(uuid.uuid4()).upper()
+    pos = len(base_url_sin_q)  # posición del placeholder \ufffc en el string de la URL
+    full_url_string = base_url_sin_q + "\ufffc"
+    return {
+        "WFWorkflowActions": [
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.ask",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_ask,
+                    "WFAskActionPrompt": prompt,
+                    "WFInputType": "Text",
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+                "WFWorkflowActionParameters": {
+                    "UUID": uid_url,
+                    "WFURL": {
+                        "Value": {
+                            "attachmentsByRange": {
+                                f"{{{pos}, 1}}": {
+                                    "OutputName": "Provided Input",
+                                    "OutputUUID": uid_ask,
+                                    "Type": "ActionOutput",
+                                }
+                            },
+                            "string": full_url_string,
+                        },
+                        "WFSerializationType": "WFTextTokenString",
+                    },
+                    "WFHTTPMethod": "GET",
+                },
+            },
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.speaktext",
+                "WFWorkflowActionParameters": {
+                    "WFSpeakTextLanguage": "es-ES",
+                    "WFText": {
+                        "Value": {
+                            "attachmentsByRange": {
+                                "{0, 1}": {
+                                    "OutputName": "Contents of URL",
+                                    "OutputUUID": uid_url,
+                                    "Type": "ActionOutput",
+                                }
+                            },
+                            "string": "\ufffc",
+                        },
+                        "WFSerializationType": "WFTextTokenString",
+                    },
+                },
+            },
+        ],
+        "WFWorkflowClientVersion": "1300.0.0.0",
+        "WFWorkflowHasShortcutInputVariables": False,
+        "WFWorkflowIcon": {"WFWorkflowIconGlyphNumber": 59511, "WFWorkflowIconStartColor": 4274264319},
+        "WFWorkflowImportQuestions": [],
+        "WFWorkflowInputContentItemClasses": [],
+        "WFWorkflowMinimumClientVersion": 900,
+        "WFWorkflowMinimumClientVersionString": "900",
+        "WFWorkflowName": nombre,
+        "WFWorkflowOutputContentItemClasses": [],
+        "WFWorkflowTypes": ["NCWidget", "WatchKit"],
+    }
+
 
 def construir_plist(nombre: str, url: str) -> dict:
     uid = str(uuid.uuid4()).upper()
@@ -141,7 +226,7 @@ def main():
     import glob
     import time
 
-    valid_slugs = {a[0] for a in ATAJOS} | {"master"}
+    valid_slugs = {a[0] for a in ATAJOS} | {a[0] for a in ATAJOS_BUSQUEDA} | {"master"}
     # Limpieza automática de archivos .shortcut antiguos o descartados
     for existente in glob.glob(os.path.join(args.out_dir, "*.shortcut")):
         base_name = os.path.basename(existente)
@@ -153,22 +238,16 @@ def main():
             except OSError:
                 pass
 
-    seleccionados = [
-        a for a in ATAJOS
-        if not args.filtro or args.filtro.lower() in a[1].lower() or args.filtro.lower() in a[0].lower()
-    ]
-    for slug, nombre, query in seleccionados:
+    def firmar_y_guardar(slug: str, nombre: str, plist_data: dict):
         signed_path = os.path.join(args.out_dir, f"{slug}.shortcut")
         raw_path = os.path.join(args.out_dir, f"{slug}_raw.shortcut")
 
-        # Si ya existe firmado y no es --force, verificar integridad
         if not args.force and os.path.exists(signed_path) and os.path.getsize(signed_path) > 10000:
             print(f"[✓ Ya vigente] {nombre}")
-            continue
+            return
 
-        url = f"{base}/api/siri?{query}"
         with open(raw_path, "wb") as f:
-            plistlib.dump(construir_plist(nombre, url), f, fmt=plistlib.FMT_BINARY)
+            plistlib.dump(plist_data, f, fmt=plistlib.FMT_BINARY)
 
         signed_ok = False
         for attempt in range(3):
@@ -183,7 +262,6 @@ def main():
                 time.sleep(1.0)
 
         if not signed_ok:
-            # Fallback: copiar el raw plist como .shortcut si la firma de Apple falló
             import shutil
             shutil.copyfile(raw_path, signed_path)
             print(f"[!] {nombre} -> {signed_path} (sin firma CloudKit)")
@@ -193,6 +271,24 @@ def main():
         if os.path.exists(raw_path):
             os.remove(raw_path)
         time.sleep(0.2)
+
+    # Atajos estáticos
+    seleccionados = [
+        a for a in ATAJOS
+        if not args.filtro or args.filtro.lower() in a[1].lower() or args.filtro.lower() in a[0].lower()
+    ]
+    for slug, nombre, query in seleccionados:
+        url = f"{base}/api/siri?{query}"
+        firmar_y_guardar(slug, nombre, construir_plist(nombre, url))
+
+    # Atajos dinámicos (Ask for Input)
+    seleccionados_busqueda = [
+        a for a in ATAJOS_BUSQUEDA
+        if not args.filtro or args.filtro.lower() in a[1].lower() or args.filtro.lower() in a[0].lower()
+    ]
+    for slug, nombre, query_base, prompt in seleccionados_busqueda:
+        base_url_sin_q = f"{base}/api/siri?{query_base}"
+        firmar_y_guardar(slug, nombre, construir_plist_busqueda(nombre, base_url_sin_q, prompt))
 
 
 if __name__ == "__main__":

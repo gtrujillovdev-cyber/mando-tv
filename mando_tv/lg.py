@@ -274,6 +274,18 @@ async def _ejecutar(accion: str, p: Dict):
         elif not ok and app_id == "dazn":
             r = await s.req("ssap://system.launcher/open", {"id": "com.dazn.app", "params": params})
         return r.get("payload", {}).get("returnValue", True)
+    if accion == "reset_ptr":
+        # Fuerza la recreación del socket de puntero tras un lanzamiento de app.
+        # Cuando webOS cambia de app, invalida el ptr socket sin avisar; los botones
+        # se envían en silencio al contexto anterior y se pierden.
+        if s.ptr is not None:
+            try:
+                await s.ptr.close()
+            except Exception:
+                pass
+            s.ptr = None
+            s.ptr_t = 0.0
+        return True
     if accion == "audio_output":
         r = await s.req("ssap://audio/changeSoundOutput", {"output": p.get("output", "external_arc")})
         return r.get("payload", {}).get("returnValue", True)

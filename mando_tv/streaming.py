@@ -2,7 +2,7 @@
 from . import discovery
 from . import lg
 from . import xiaomi
-import socket
+import shlex
 import urllib.parse
 from .lg import encender_lg
 from .xiaomi import encender_xiaomi
@@ -36,49 +36,56 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
                     url_target = q_clean
                 else:
                     url_target = f"https://www.youtube.com/results?search_query={q_enc}"
-                cmd = f"am start -a android.intent.action.VIEW -d '{url_target}' -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
+                cmd = f"am start -a android.intent.action.VIEW -d {shlex.quote(url_target)} -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
             else:
                 cmd = "am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma == "youtube":
             if q_clean:
-                cmd = f"am start -a android.intent.action.VIEW -d 'https://www.youtube.com/results?search_query={q_enc}' -n com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity || am start -a android.intent.action.VIEW -d 'https://www.youtube.com/results?search_query={q_enc}'"
+                yt_url = shlex.quote(f"https://www.youtube.com/results?search_query={q_enc}")
+                cmd = f"am start -a android.intent.action.VIEW -d {yt_url} -n com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity || am start -a android.intent.action.VIEW -d {yt_url}"
             else:
                 cmd = "am start -n com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity || monkey -p com.google.android.youtube.tv 1"
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma == "netflix":
             if q_clean:
-                cmd = f"am start -a android.intent.action.VIEW -d 'https://www.netflix.com/search?q={q_enc}' -n com.netflix.ninja/.MainActivity || am start -a android.intent.action.VIEW -d 'netflix://search/{q_enc}'"
+                nf_url = shlex.quote(f"https://www.netflix.com/search?q={q_enc}")
+                nf_deep = shlex.quote(f"netflix://search/{q_enc}")
+                cmd = f"am start -a android.intent.action.VIEW -d {nf_url} -n com.netflix.ninja/.MainActivity || am start -a android.intent.action.VIEW -d {nf_deep}"
             else:
                 cmd = "am start -n com.netflix.ninja/.MainActivity"
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma in ["prime", "amazon"]:
             if q_clean:
-                cmd = f"am start -a android.intent.action.VIEW -d 'https://app.primevideo.com/search?phrase={q_enc}' -n com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
+                pv_url = shlex.quote(f"https://app.primevideo.com/search?phrase={q_enc}")
+                cmd = f"am start -a android.intent.action.VIEW -d {pv_url} -n com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
             else:
                 cmd = "am start -n com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma == "disney":
             if q_clean:
-                cmd = f"am start -a android.intent.action.VIEW -d 'https://www.disneyplus.com/search?q={q_enc}' -n com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
+                dp_url = shlex.quote(f"https://www.disneyplus.com/search?q={q_enc}")
+                cmd = f"am start -a android.intent.action.VIEW -d {dp_url} -n com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
             else:
                 cmd = "am start -n com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma == "movistar":
             if q_clean:
-                cmd = f"am start -a android.intent.action.VIEW -d 'https://ver.movistarplus.es/busqueda?q={q_enc}' -n com.movistarplus.androidtv/.MainActivity || am start -n com.movistarplus.androidtv/.MainActivity"
+                mv_url = shlex.quote(f"https://ver.movistarplus.es/busqueda?q={q_enc}")
+                cmd = f"am start -a android.intent.action.VIEW -d {mv_url} -n com.movistarplus.androidtv/.MainActivity || am start -n com.movistarplus.androidtv/.MainActivity"
             else:
                 cmd = "am start -n com.movistarplus.androidtv/.MainActivity"
             xiaomi.ejecutar_adb_xiaomi(cmd)
 
         elif plataforma == "dazn":
             if q_clean:
-                cmd = f"am start -a android.intent.action.VIEW -d 'dazn://search?query={q_enc}' -n com.dazn/.MainActivity || am start -n com.dazn/.MainActivity"
+                dz_url = shlex.quote(f"dazn://search?query={q_enc}")
+                cmd = f"am start -a android.intent.action.VIEW -d {dz_url} -n com.dazn/.MainActivity || am start -n com.dazn/.MainActivity"
             else:
                 cmd = "am start -n com.dazn/.MainActivity"
             xiaomi.ejecutar_adb_xiaomi(cmd)
@@ -88,6 +95,7 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
         ip_lg = discovery.resolver_ip_lg()
         if not discovery.puerto_abierto(ip_lg, 3000, timeout=0.25):
             encender_lg()
+            lg.esperar_lg(timeout=12.0)
 
         mapping_lg = {
             "smarttube": "youtube.leanback.v4",

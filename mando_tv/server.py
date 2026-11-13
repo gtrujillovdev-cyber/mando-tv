@@ -8,6 +8,7 @@ from . import xiaomi
 import socketserver
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -21,11 +22,40 @@ from .xiaomi import encender_xiaomi
 
 _cache_status: bytes = b""
 _cache_status_ts: float = 0.0
+_status_lock = threading.Lock()
+_status_pool = ThreadPoolExecutor(max_workers=2)
 
 
 def _leer_web(nombre: str) -> bytes:
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", nombre), "rb") as f:
         return f.read()
+
+
+def _consultar_estado_lg() -> dict:
+    lg_ip = discovery.resolver_ip_lg()
+    lg_st = lg.estado_lg()
+    lg_info = lg.obtener_info_lg() if lg_st == "on" else {"volume": 0, "backlight": 0, "soundOutput": "tv_speaker"}
+    return {
+        "lg_online": lg_st == "on",
+        "lg_state": lg_st,
+        "lg_ip": lg_ip,
+        "lg_vol": lg_info.get("volume", 0),
+        "lg_backlight": lg_info.get("backlight", 0),
+        "lg_audio": lg_info.get("soundOutput", "tv_speaker"),
+    }
+
+
+def _consultar_estado_xiaomi() -> dict:
+    xm_ip = discovery.resolver_ip_xiaomi()
+    xm_on = discovery.puerto_abierto(xm_ip, 5555, timeout=0.2)
+    xm_info = xiaomi.obtener_info_xiaomi() if xm_on else {"volume": 0, "backlight": 0}
+    return {
+        "xiaomi_online": xm_on,
+        "xiaomi_state": "on" if xm_on else "standby",
+        "xiaomi_ip": xm_ip,
+        "xiaomi_vol": xm_info.get("volume", 0),
+        "xiaomi_backlight": xm_info.get("backlight", 0),
+    }
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
@@ -37,13 +67,19 @@ class MandoHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def _enviar_encabezados(self, tipo: str = "text/html; charset=utf-8", codigo: int = 200):
+    def _enviar_encabezados(self, tipo: str = "text/html; charset=utf-8", codigo: int = 200, longitud: int = -1):
         self.send_response(codigo)
         self.send_header("Content-Type", tipo)
+        if longitud >= 0:
+            self.send_header("Content-Length", str(longitud))
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
         self.end_headers()
+
+    def _enviar_respuesta(self, contenido: bytes, tipo: str = "text/html; charset=utf-8", codigo: int = 200):
+        self._enviar_encabezados(tipo=tipo, codigo=codigo, longitud=len(contenido))
+        self.wfile.write(contenido)
 
     def do_GET(self):
         global _cache_status, _cache_status_ts
@@ -51,46 +87,43 @@ class MandoHandler(BaseHTTPRequestHandler):
 
         try:
             if url.path in ["/", "/index.html"]:
-                self._enviar_encabezados("text/html; charset=utf-8")
-                self.wfile.write(_leer_web("index.html"))
+                self._enviar_respuesta(_leer_web("index.html"), "text/html; charset=utf-8")
 
             elif url.path in ["/siri", "/siri.html"]:
-                self._enviar_encabezados("text/html; charset=utf-8")
                 host = self.headers.get("Host") or "localhost"
-                self.wfile.write(_leer_web("siri.html").replace(b"__HOST__", host.encode()))
+                self._enviar_respuesta(_leer_web("siri.html").replace(b"__HOST__", host.encode()), "text/html; charset=utf-8")
 
             elif url.path == "/api/status":
                 ahora = time.time()
                 if ahora - _cache_status_ts < 2.0 and _cache_status:
-                    self._enviar_encabezados("application/json")
-                    self.wfile.write(_cache_status)
+                    self._enviar_respuesta(_cache_status, "application/json")
                     return
 
-                lg_ip = discovery.resolver_ip_lg()
-                xm_ip = discovery.resolver_ip_xiaomi()
-                lg_st = lg.estado_lg()
-                xm_on = discovery.puerto_abierto(xm_ip, 5555, timeout=0.2)
-                lg_info = lg.obtener_info_lg() if lg_st == "on" else {"volume": 0, "backlight": 0, "soundOutput": "tv_speaker"}
-                xm_info = xiaomi.obtener_info_xiaomi() if xm_on else {"volume": 0, "backlight": 0}
-                data = {
-                    "lg_online": lg_st == "on",
-                    "lg_state": lg_st,
-                    "lg_ip": lg_ip,
-                    "lg_vol": lg_info.get("volume", 0),
-                    "lg_backlight": lg_info.get("backlight", 0),
-                    "lg_audio": lg_info.get("soundOutput", "tv_speaker"),
-                    "xiaomi_online": xm_on,
-                    "xiaomi_state": "on" if xm_on else "standby",
-                    "xiaomi_ip": xm_ip,
-                    "xiaomi_vol": xm_info.get("volume", 0),
-                    "xiaomi_backlight": xm_info.get("backlight", 0),
-                    "timer_lg": timers.obtener_tiempo_restante_timer("lg"),
-                    "timer_xiaomi": timers.obtener_tiempo_restante_timer("xiaomi")
-                }
-                _cache_status = json.dumps(data).encode("utf-8")
-                _cache_status_ts = ahora
-                self._enviar_encabezados("application/json")
-                self.wfile.write(_cache_status)
+                adquirido = _status_lock.acquire(blocking=False)
+                if not adquirido:
+                    if _cache_status:
+                        self._enviar_respuesta(_cache_status, "application/json")
+                        return
+                    _status_lock.acquire()
+
+                try:
+                    if time.time() - _cache_status_ts < 2.0 and _cache_status:
+                        self._enviar_respuesta(_cache_status, "application/json")
+                        return
+                    fut_lg = _status_pool.submit(_consultar_estado_lg)
+                    fut_xm = _status_pool.submit(_consultar_estado_xiaomi)
+                    data = {}
+                    data.update(fut_lg.result(timeout=3.0))
+                    data.update(fut_xm.result(timeout=3.0))
+                    data["timer_lg"] = timers.obtener_tiempo_restante_timer("lg")
+                    data["timer_xiaomi"] = timers.obtener_tiempo_restante_timer("xiaomi")
+                    data["server_ip"] = _ip_local()
+                    _cache_status = json.dumps(data).encode("utf-8")
+                    _cache_status_ts = time.time()
+                finally:
+                    _status_lock.release()
+
+                self._enviar_respuesta(_cache_status, "application/json")
 
             elif url.path == "/api/action":
                 qs = urllib.parse.parse_qs(url.query)
@@ -114,14 +147,18 @@ class MandoHandler(BaseHTTPRequestHandler):
                 }
                 mensaje = labels.get(cmd, f"{cmd.upper()}")
 
-                self._enviar_encabezados("application/json")
-                self.wfile.write(json.dumps({"ok": True, "mensaje": mensaje}).encode("utf-8"))
+                payload = json.dumps({"ok": True, "mensaje": mensaje}).encode("utf-8")
+                self._enviar_respuesta(payload, "application/json")
 
-                # Invalida caché de estado para refresco rápido
-                _cache_status_ts = 0.0
+                # Ejecución en segundo plano sin bloquear jamás el navegador; invalida caché al terminar
+                def _run_action():
+                    global _cache_status_ts
+                    try:
+                        self.ejecutar_comando(cmd, target, val)
+                    finally:
+                        _cache_status_ts = 0.0
 
-                # Ejecución en segundo plano sin bloquear jamás el navegador
-                threading.Thread(target=self.ejecutar_comando, args=(cmd, target, val), daemon=True).start()
+                threading.Thread(target=_run_action, daemon=True).start()
 
             elif url.path == "/api/voice":
                 qs = urllib.parse.parse_qs(url.query)
@@ -141,8 +178,7 @@ class MandoHandler(BaseHTTPRequestHandler):
                 nombre_p = nombres.get(platform, platform.capitalize())
                 msg = f"▶ Buscando '{query}' en {nombre_p}" if query else f"Abriendo {nombre_p}"
 
-                self._enviar_encabezados("application/json")
-                self.wfile.write(json.dumps({"ok": True, "mensaje": msg}).encode("utf-8"))
+                self._enviar_respuesta(json.dumps({"ok": True, "mensaje": msg}).encode("utf-8"), "application/json")
 
             elif url.path == "/api/siri":
                 qs = urllib.parse.parse_qs(url.query)
@@ -154,11 +190,58 @@ class MandoHandler(BaseHTTPRequestHandler):
 
                 respuesta_siri = self.procesar_comando_siri(action, target, q, platform, val)
 
-                self._enviar_encabezados("text/plain; charset=utf-8")
-                self.wfile.write(respuesta_siri.encode("utf-8"))
+                self._enviar_respuesta(respuesta_siri.encode("utf-8"), "text/plain; charset=utf-8")
+
+            elif url.path == "/api/shortcut":
+                qs = urllib.parse.parse_qs(url.query)
+                sid = qs.get("id", [""])[0].strip()
+                safe_sid = "".join(c for c in sid if c.isalnum() or c in ("-", "_"))
+                ruta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shortcuts", f"{safe_sid}.shortcut")
+                if not safe_sid or not os.path.exists(ruta):
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                nombres_sc = {
+                    "lg-on": "Enciende la tele del salón",
+                    "lg-off": "Apaga la tele del salón",
+                    "lg-volup": "Sube la tele del salón",
+                    "lg-voldown": "Baja la tele del salón",
+                    "lg-noche": "Modo noche en el salón",
+                    "lg-dia": "Modo día en el salón",
+                    "lg-cine": "Modo cine en el salón",
+                    "lg-nf": "Pon Netflix en el salón",
+                    "lg-yt": "Pon YouTube en el salón",
+                    "lg-sharp": "Audio por barra en el salón",
+                    "xm-on": "Enciende la tele del cuarto",
+                    "xm-off": "Apaga la tele del cuarto",
+                    "xm-volup": "Sube la tele del cuarto",
+                    "xm-voldown": "Baja la tele del cuarto",
+                    "xm-noche": "Modo noche en el cuarto",
+                    "xm-dia": "Modo día en el cuarto",
+                    "xm-st": "Pon YouTube en el cuarto",
+                    "xm-nf": "Pon Netflix en el cuarto",
+                    "ambas-on": "Enciende las teles",
+                    "ambas-off": "Apaga las teles",
+                    "ambas-pausa": "Pausa la tele",
+                    "ambas-status": "Estado de las teles",
+                }
+                nombre_sc = nombres_sc.get(safe_sid, safe_sid)
+                fname_ascii = (nombre_sc.replace("ó", "o").replace("í", "i").replace("á", "a").replace("é", "e").replace("ú", "u")) + ".shortcut"
+                fname_utf8 = urllib.parse.quote(nombre_sc + ".shortcut")
+                with open(ruta, "rb") as f:
+                    data_sc = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname_ascii}"; filename*=UTF-8\'\'{fname_utf8}')
+                self.send_header("Content-Length", str(len(data_sc)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(data_sc)
 
             else:
                 self.send_response(404)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
 
         except (BrokenPipeError, ConnectionResetError):
@@ -166,7 +249,15 @@ class MandoHandler(BaseHTTPRequestHandler):
 
     def procesar_comando_siri(self, action: str, target: str, q: str, platform: str, val: str) -> str:
         """Genera respuestas en lenguaje natural hablado para Siri y despacha la acción."""
-        disp_nombre = "la televisión LG" if target == "lg" else ("la Xiaomi" if target == "xiaomi" else "ambas televisiones")
+        t_norm = target.strip().lower()
+        if t_norm in ["lg", "salon", "salón", "tele_salon"]:
+            target = "lg"
+        elif t_norm in ["xiaomi", "cuarto", "habitacion", "habitación", "tele_cuarto"]:
+            target = "xiaomi"
+        else:
+            target = "ambas"
+
+        disp_nombre = "la tele del salón" if target == "lg" else ("la tele del cuarto" if target == "xiaomi" else "ambas teles")
 
         if action == "noche":
             def _n():
@@ -175,11 +266,11 @@ class MandoHandler(BaseHTTPRequestHandler):
                 else: scenes.modo_noche(90)
             threading.Thread(target=_n, daemon=True).start()
             if target == "lg":
-                return "Modo Noche activado en la televisión LG. Retroiluminación al 6% y temporizador de 90 minutos."
+                return "Modo Noche activado en la tele del salón. Retroiluminación al 6% y temporizador de 90 minutos."
             elif target == "xiaomi":
-                return "Modo Noche activado en la Xiaomi. Retroiluminación tenue y temporizador de 90 minutos."
+                return "Modo Noche activado en la tele del cuarto. Retroiluminación tenue y temporizador de 90 minutos."
             else:
-                return "Modo Noche activado en ambas televisiones con retroiluminación al 6% y temporizador de 90 minutos."
+                return "Modo Noche activado en ambas teles con retroiluminación al 6% y temporizador de 90 minutos."
 
         elif action == "dia":
             def _d():
@@ -188,11 +279,11 @@ class MandoHandler(BaseHTTPRequestHandler):
                 else: scenes.modo_dia()
             threading.Thread(target=_d, daemon=True).start()
             if target == "lg":
-                return "Modo Día activado en la televisión LG con retroiluminación al 100%."
+                return "Modo Día activado en la tele del salón con retroiluminación al 100%."
             elif target == "xiaomi":
-                return "Modo Día activado en la Xiaomi con retroiluminación al 100%."
+                return "Modo Día activado en la tele del cuarto con retroiluminación al 100%."
             else:
-                return "Modo Día activado en ambas televisiones al 100%."
+                return "Modo Día activado en ambas teles al 100%."
 
         elif action == "cine":
             def _c():
@@ -223,25 +314,25 @@ class MandoHandler(BaseHTTPRequestHandler):
                 if target in ["lg", "ambas"]: encender_lg()
                 if target in ["xiaomi", "ambas"]: encender_xiaomi()
             threading.Thread(target=_e, daemon=True).start()
-            if target == "lg": return "Televisión LG encendida."
-            elif target == "xiaomi": return "Televisión Xiaomi encendida."
-            else: return "Ambas televisiones encendidas."
+            if target == "lg": return "Tele del salón encendida."
+            elif target == "xiaomi": return "Tele del cuarto encendida."
+            else: return "Ambas teles encendidas."
 
         elif action == "apagar":
             def _a():
                 if target in ["lg", "ambas"]: lg.apagar_lg()
                 if target in ["xiaomi", "ambas"]: xiaomi.apagar_xiaomi()
             threading.Thread(target=_a, daemon=True).start()
-            if target == "lg": return "Televisión LG apagada."
-            elif target == "xiaomi": return "Televisión Xiaomi apagada y en modo de bajo consumo."
-            else: return "Ambas televisiones apagadas."
+            if target == "lg": return "Tele del salón apagada."
+            elif target == "xiaomi": return "Tele del cuarto apagada y en modo de bajo consumo."
+            else: return "Ambas teles apagadas."
 
         elif action == "volumen":
             try: v = int(val)
             except ValueError: v = 20
             def _v():
                 if target in ["lg", "ambas"]: lg.lg_volumen(v)
-                if target in ["xiaomi", "ambas"]: xiaomi.xiaomi_volumen(v)
+                if target in ["xiaomi", "ambas"]: xiaomi.xiaomi_volumen(v, escala_porcentaje=True)
             threading.Thread(target=_v, daemon=True).start()
             return f"Volumen de {disp_nombre} ajustado al {v}%."
 
@@ -291,7 +382,13 @@ class MandoHandler(BaseHTTPRequestHandler):
             def _at():
                 if target in ["lg", "ambas"]: lg.run_lg("audio_output", {"output": "tv_speaker"})
             threading.Thread(target=_at, daemon=True).start()
-            return "Audio cambiado a los altavoces de la televisión LG."
+            return "Audio cambiado a los altavoces de la tele del salón."
+
+        elif action == "audio_sharp":
+            def _as():
+                if target in ["lg", "ambas"]: lg.run_lg("audio_output", {"output": "external_arc"})
+            threading.Thread(target=_as, daemon=True).start()
+            return "Audio cambiado a la barra de sonido Sharp."
 
         elif action in ["ver", "buscar", "poner", "reproducir"]:
             nombres = {
@@ -309,13 +406,11 @@ class MandoHandler(BaseHTTPRequestHandler):
                 return f"Abriendo {nombre_p}{lugar}."
 
         elif action == "status":
-            s_lg = socket.socket(); s_lg.settimeout(0.12)
-            lg_on = (s_lg.connect_ex((config.IP_LG, 3000)) == 0); s_lg.close()
-            s_xm = socket.socket(); s_xm.settimeout(0.12)
-            xm_on = (s_xm.connect_ex((config.IP_XIAOMI, 5555)) == 0); s_xm.close()
+            lg_on = discovery.puerto_abierto(discovery.resolver_ip_lg(), 3000, timeout=0.15)
+            xm_on = discovery.puerto_abierto(discovery.resolver_ip_xiaomi(), 5555, timeout=0.15)
             lg_str = "encendida" if lg_on else "en espera"
             xm_str = "encendida" if xm_on else "en espera"
-            return f"Estado actual: La televisión LG está {lg_str} y la televisión Xiaomi está {xm_str}."
+            return f"Estado actual: la tele del salón está {lg_str} y la tele del cuarto está {xm_str}."
 
         else:
             return "Comando de voz recibido."
@@ -350,7 +445,7 @@ class MandoHandler(BaseHTTPRequestHandler):
             try: v = max(0, min(100, int(val)))
             except ValueError: v = 15
             if target in ["lg", "ambas"]: lg.lg_volumen(v)
-            if target in ["xiaomi", "ambas"]: xiaomi.xiaomi_volumen(v)
+            if target in ["xiaomi", "ambas"]: xiaomi.xiaomi_volumen(v, escala_porcentaje=True)
             return f"🔊 Volumen: {v}%"
 
         # 4. MODOS DE IMAGEN & SUEÑO

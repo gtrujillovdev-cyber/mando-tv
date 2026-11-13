@@ -1,7 +1,9 @@
 """Control de la Xiaomi TV (Android TV vía ADB)."""
 import os
 import subprocess
+import threading
 import time
+from typing import Optional
 from .config import Color, IP_XIAOMI, MAC_XIAOMI, TIMER_FILE_XIAOMI_META
 from .wol import enviar_wol
 from . import discovery
@@ -26,6 +28,7 @@ def encender_xiaomi() -> bool:
 
 
 _adb_conectado: bool = False
+_adb_lock = threading.Lock()
 
 
 def conectar_adb_xiaomi() -> bool:
@@ -45,27 +48,28 @@ def conectar_adb_xiaomi() -> bool:
     return _adb_conectado
 
 
-def ejecutar_adb_xiaomi(comando_shell: str):
+def ejecutar_adb_xiaomi(comando_shell: str, timeout: float = 2.5):
     global _adb_conectado
-    ip = discovery.resolver_ip_xiaomi()
-    if not _adb_conectado:
-        if not conectar_adb_xiaomi():
+    with _adb_lock:
+        ip = discovery.resolver_ip_xiaomi()
+        if not _adb_conectado:
+            if not conectar_adb_xiaomi():
+                return None
+        try:
+            res = subprocess.run(
+                ["adb", "-s", f"{ip}:5555", "shell", comando_shell],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout
+            )
+            if res.returncode != 0 and ("device not found" in res.stderr.lower() or "offline" in res.stderr.lower()):
+                if conectar_adb_xiaomi():
+                    res = subprocess.run(
+                        ["adb", "-s", f"{ip}:5555", "shell", comando_shell],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout
+                    )
+            return res
+        except Exception:
+            _adb_conectado = False
             return None
-    try:
-        res = subprocess.run(
-            ["adb", "-s", f"{ip}:5555", "shell", comando_shell],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
-        )
-        if res.returncode != 0 and ("device not found" in res.stderr.lower() or "offline" in res.stderr.lower()):
-            if conectar_adb_xiaomi():
-                res = subprocess.run(
-                    ["adb", "-s", f"{ip}:5555", "shell", comando_shell],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
-                )
-        return res
-    except Exception:
-        _adb_conectado = False
-        return None
 
 
 def programar_temporizador_xiaomi(minutos: float = 90.0):
@@ -75,7 +79,10 @@ def programar_temporizador_xiaomi(minutos: float = 90.0):
     ip = discovery.resolver_ip_xiaomi()
     conectar_adb_xiaomi()
     cmd = f"adb -s {ip}:5555 shell 'nohup sh -c \"sleep {segundos} && input keyevent 26\" </dev/null >/dev/null 2>&1 & echo $! > /data/local/tmp/tv_sleep_timer.pid'"
-    subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+    except Exception:
+        pass
     try:
         with open(TIMER_FILE_XIAOMI_META, "w") as f:
             f.write(f"{segundos}:{int(time.time())}")
@@ -87,7 +94,10 @@ def cancelar_temporizador_xiaomi(silencioso: bool = False):
     ip = discovery.resolver_ip_xiaomi()
     conectar_adb_xiaomi()
     cancel_cmd = f"adb -s {ip}:5555 shell 'kill -9 $(cat /data/local/tmp/tv_sleep_timer.pid 2>/dev/null) 2>/dev/null; pkill -P $(cat /data/local/tmp/tv_sleep_timer.pid 2>/dev/null) 2>/dev/null; rm -f /data/local/tmp/tv_sleep_timer.pid'"
-    subprocess.run(cancel_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.run(cancel_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+    except Exception:
+        pass
     if os.path.exists(TIMER_FILE_XIAOMI_META):
         try:
             os.remove(TIMER_FILE_XIAOMI_META)
@@ -173,13 +183,17 @@ def xiaomi_rewind():
 
 
 def xiaomi_fast_forward():
-    ejecutar_adb_xiaomi("cmd media_session dispatch fast-forword")
+    ejecutar_adb_xiaomi("cmd media_session dispatch fast-forward")
 
 
-def xiaomi_volumen(nivel: int):
-    # Android TV suele manejar volumen 0 a 15
-    nivel_android = max(0, min(15, int(nivel * 15 / 100))) if nivel > 15 else nivel
-    ejecutar_adb_xiaomi(f"cmd media_session volume --show --set {nivel_android}")
+def xiaomi_volumen(nivel: int, escala_porcentaje: bool = False):
+    # Android TV maneja volumen de 0 a 15; desde web/Siri llega en porcentaje 0-100.
+    if escala_porcentaje:
+        pct = max(0, min(100, int(nivel)))
+        nivel_android = max(0, min(15, round(pct * 15 / 100)))
+    else:
+        nivel_android = max(0, min(15, int(nivel)))
+    ejecutar_adb_xiaomi(f"cmd media_session volume --show --stream 3 --set {nivel_android}")
     print(f"{Color.GREEN}[✓] Xiaomi TV: Volumen ajustado a {nivel_android}/15.{Color.END}")
 
 
@@ -194,17 +208,24 @@ def obtener_info_xiaomi() -> dict:
     backlight = 0
     try:
         ip = discovery.resolver_ip_xiaomi()
-        if not discovery.puerto_abierto(ip, 5555):
+        if not discovery.puerto_abierto(ip, 5555, timeout=0.2):
             return {"volume": 0, "backlight": 0}
-        res = ejecutar_adb_xiaomi("settings get system screen_brightness 2>/dev/null; settings get system volume_music_speaker 2>/dev/null")
+        res = ejecutar_adb_xiaomi(
+            'echo "B:$(settings get system screen_brightness 2>/dev/null)"; '
+            'echo "V:$(settings get system volume_music_speaker 2>/dev/null)"',
+            timeout=1.5
+        )
         if res and res.stdout:
-            lines = res.stdout.strip().split()
-            if len(lines) >= 1 and lines[0].isdigit():
-                val_b = int(lines[0])
-                backlight = min(100, max(0, round((val_b / 255.0) * 100)))
-            if len(lines) >= 2 and lines[1].isdigit():
-                val_v = int(lines[1])
-                vol = min(100, max(0, round((val_v / 15.0) * 100)))
+            for line in res.stdout.splitlines():
+                line = line.strip()
+                if line.startswith("B:"):
+                    raw = line[2:].strip()
+                    if raw.isdigit():
+                        backlight = min(100, max(0, round((int(raw) / 255.0) * 100)))
+                elif line.startswith("V:"):
+                    raw = line[2:].strip()
+                    if raw.isdigit():
+                        vol = min(100, max(0, round((int(raw) / 15.0) * 100)))
     except Exception:
         pass
     return {"volume": vol, "backlight": backlight}

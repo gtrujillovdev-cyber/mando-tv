@@ -12,13 +12,18 @@
         var mql = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
         var sistemaOscuro = mql ? mql.matches : false;
         var efectivo = (modo === 'auto') ? (sistemaOscuro ? 'dark' : 'light') : modo;
-        document.documentElement.className = 'h-full theme-' + efectivo;
+        document.documentElement.className = 'h-full theme-' + efectivo + (efectivo === 'dark' ? ' dark' : '');
         var meta = document.getElementById('metaThemeColor');
         if (meta) meta.setAttribute('content', efectivo === 'light' ? '#f1f5f9' : '#07090e');
       } catch(e) {}
     })();
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = { darkMode: 'class' };
+    }
+  </script>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     :root {
@@ -88,8 +93,8 @@
     <!-- Intro -->
     <div class="glass-card p-3 rounded-2xl space-y-1.5 border border-sky-500/20">
       <div class="text-xs font-bold text-sky-300">Habla con Siri desde tu iPhone, Apple Watch o HomePod</div>
-      <p class="text-[11px] text-slate-300 leading-relaxed">
-        Comandos diferenciados para <strong>LG 65"</strong>, <strong>Xiaomi MiTV</strong> o <strong>Ambas</strong>. Cada atajo ejecuta la acción y Siri te contesta en español natural.
+      <p class="text-[11px] leading-relaxed" style="color: var(--text-sub);">
+        Comandos naturales para la <strong>tele del salón</strong> (LG 65"), la <strong>tele del cuarto</strong> (Xiaomi) o <strong>ambas teles</strong>. Cada atajo ejecuta la acción y Siri te responde en español.
       </p>
     </div>
 
@@ -99,36 +104,39 @@
         🔘 Todas
       </button>
       <button onclick="filtrar('lg')" id="btn-lg" class="tab-btn flex-1 py-1.5 rounded-xl text-[10px] font-bold transition-all text-slate-400 hover:text-white">
-        🔵 LG 65"
+        🛋️ Salón
       </button>
       <button onclick="filtrar('xiaomi')" id="btn-xiaomi" class="tab-btn flex-1 py-1.5 rounded-xl text-[10px] font-bold transition-all text-slate-400 hover:text-white">
-        🟠 Xiaomi
+        🛏️ Cuarto
       </button>
       <button onclick="filtrar('ambas')" id="btn-ambas" class="tab-btn flex-1 py-1.5 rounded-xl text-[10px] font-bold transition-all text-slate-400 hover:text-white">
-        🟣 Ambas
+        📺 Ambas
       </button>
     </div>
 
     <!-- Tarjetas de Atajos -->
     <div class="space-y-2.5" id="shortcutsContainer">
 
-      <!-- ================= LG 65" ================= -->
-      <!-- LG Encender -->
+      <!-- ================= TELE DEL SALÓN (LG 65") ================= -->
+      <!-- Salón Encender -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-sky-500/30" data-target="lg">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">⚡</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, enciende la tele LG"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">LG</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Enciende la tele del salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
               </div>
-              <div class="text-[10px] text-sky-300">Envía paquete mágico Wake-on-LAN a la LG 65"</div>
+              <div class="text-[10px] text-sky-400">Despierta la LG 65" por Wake-on-LAN</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=encender&target=lg')" class="px-2.5 py-1 bg-sky-600 active:bg-sky-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-on" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=encender&target=lg')" class="px-2.5 py-1 bg-sky-600 active:bg-sky-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-lg-on" value="http://__HOST__/api/siri?action=encender&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -136,22 +144,25 @@
         </div>
       </div>
 
-      <!-- LG Apagar -->
+      <!-- Salón Apagar -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-rose-500/30" data-target="lg">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">🔌</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, apaga la tele LG"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">LG</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Apaga la tele del salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
               </div>
-              <div class="text-[10px] text-rose-300">Apagado por WebSocket SSAP</div>
+              <div class="text-[10px] text-rose-400">Apagado de la LG 65"</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=apagar&target=lg')" class="px-2.5 py-1 bg-rose-600 active:bg-rose-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-off" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=apagar&target=lg')" class="px-2.5 py-1 bg-rose-600 active:bg-rose-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-lg-off" value="http://__HOST__/api/siri?action=apagar&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -159,22 +170,77 @@
         </div>
       </div>
 
-      <!-- LG Modo Noche -->
+      <!-- Salón Subir Volumen -->
+      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-purple-500/30" data-target="lg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🔊</span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-black" style="color: var(--text-main);">"Sube la tele del salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
+              </div>
+              <div class="text-[10px] text-purple-400">Sube el volumen en el salón</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-volup" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=vol_up&target=lg')" class="px-2.5 py-1 bg-purple-600 active:bg-purple-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
+          <input readonly id="url-lg-volup" value="http://__HOST__/api/siri?action=vol_up&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-lg-volup')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+        </div>
+      </div>
+
+      <!-- Salón Bajar Volumen -->
+      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-purple-500/30" data-target="lg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🔉</span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-black" style="color: var(--text-main);">"Baja la tele del salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
+              </div>
+              <div class="text-[10px] text-purple-400">Baja el volumen en el salón</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-voldown" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=vol_down&target=lg')" class="px-2.5 py-1 bg-purple-600 active:bg-purple-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
+          <input readonly id="url-lg-voldown" value="http://__HOST__/api/siri?action=vol_down&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-lg-voldown')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+        </div>
+      </div>
+
+      <!-- Salón Modo Noche -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-indigo-500/30" data-target="lg">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">🌙</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, modo noche en la LG"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">LG</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Modo noche en el salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
               </div>
-              <div class="text-[10px] text-indigo-300">LG: Retroiluminación al 6% + temporizador 90m</div>
+              <div class="text-[10px] text-indigo-400">Brillo al 6% + temporizador 90m</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=noche&target=lg')" class="px-2.5 py-1 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-noche" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=noche&target=lg')" class="px-2.5 py-1 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-lg-noche" value="http://__HOST__/api/siri?action=noche&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -182,46 +248,78 @@
         </div>
       </div>
 
-      <!-- LG Modo Día -->
-      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-amber-500/30" data-target="lg">
+      <!-- Salón Netflix -->
+      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-red-500/30" data-target="lg">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <span class="text-lg">☀️</span>
+            <span class="text-lg">🍿</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, modo día en la LG"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">LG</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Pon Netflix en el salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
               </div>
-              <div class="text-[10px] text-amber-300">LG: Retroiluminación al 100%</div>
+              <div class="text-[10px] text-red-400">Abre Netflix en la LG 65"</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=dia&target=lg')" class="px-2.5 py-1 bg-amber-600 active:bg-amber-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-nf" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=reproducir&platform=netflix&target=lg')" class="px-2.5 py-1 bg-red-600 active:bg-red-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
-          <input readonly id="url-lg-dia" value="http://__HOST__/api/siri?action=dia&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
-          <button onclick="copiar('url-lg-dia')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+          <input readonly id="url-lg-nf" value="http://__HOST__/api/siri?action=reproducir&platform=netflix&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-lg-nf')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
         </div>
       </div>
 
-      <!-- ================= XIAOMI MITV ================= -->
-      <!-- Xiaomi Encender -->
+      <!-- Salón Barra Sharp -->
+      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-emerald-500/30" data-target="lg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">📢</span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-black" style="color: var(--text-main);">"Audio por barra en el salón"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-sky-950 text-sky-300 rounded border border-sky-700/60 font-bold">Salón</span>
+              </div>
+              <div class="text-[10px] text-emerald-400">Saca el sonido por la barra Sharp (HDMI ARC)</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=lg-sharp" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=audio_sharp&target=lg')" class="px-2.5 py-1 bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
+          <input readonly id="url-lg-sharp" value="http://__HOST__/api/siri?action=audio_sharp&target=lg" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-lg-sharp')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+        </div>
+      </div>
+
+      <!-- ================= TELE DEL CUARTO (XIAOMI) ================= -->
+      <!-- Cuarto Encender -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-orange-500/30" data-target="xiaomi">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">⚡</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, enciende la Xiaomi"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Xiaomi</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Enciende la tele del cuarto"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Cuarto</span>
               </div>
-              <div class="text-[10px] text-orange-300">Restaura brillo y despierta por ADB</div>
+              <div class="text-[10px] text-orange-400">Despierta la Xiaomi por ADB</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=encender&target=xiaomi')" class="px-2.5 py-1 bg-orange-600 active:bg-orange-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=xm-on" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=encender&target=xiaomi')" class="px-2.5 py-1 bg-orange-600 active:bg-orange-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-xm-on" value="http://__HOST__/api/siri?action=encender&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -229,22 +327,25 @@
         </div>
       </div>
 
-      <!-- Xiaomi Apagar -->
+      <!-- Cuarto Apagar -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-rose-500/30" data-target="xiaomi">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">🔌</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, apaga la Xiaomi"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Xiaomi</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Apaga la tele del cuarto"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Cuarto</span>
               </div>
-              <div class="text-[10px] text-rose-300">Standby (brillo=0, vol=0) preservando Wi-Fi</div>
+              <div class="text-[10px] text-rose-400">Standby (brillo=0, vol=0) preservando Wi-Fi</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=apagar&target=xiaomi')" class="px-2.5 py-1 bg-rose-600 active:bg-rose-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=xm-off" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=apagar&target=xiaomi')" class="px-2.5 py-1 bg-rose-600 active:bg-rose-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-xm-off" value="http://__HOST__/api/siri?action=apagar&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -252,22 +353,77 @@
         </div>
       </div>
 
-      <!-- Xiaomi Modo Noche -->
+      <!-- Cuarto Subir Volumen -->
+      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-purple-500/30" data-target="xiaomi">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🔊</span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-black" style="color: var(--text-main);">"Sube la tele del cuarto"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Cuarto</span>
+              </div>
+              <div class="text-[10px] text-purple-400">Sube el volumen en el cuarto</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=xm-volup" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=vol_up&target=xiaomi')" class="px-2.5 py-1 bg-purple-600 active:bg-purple-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
+          <input readonly id="url-xm-volup" value="http://__HOST__/api/siri?action=vol_up&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-xm-volup')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+        </div>
+      </div>
+
+      <!-- Cuarto Bajar Volumen -->
+      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-purple-500/30" data-target="xiaomi">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🔉</span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-black" style="color: var(--text-main);">"Baja la tele del cuarto"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Cuarto</span>
+              </div>
+              <div class="text-[10px] text-purple-400">Baja el volumen en el cuarto</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=xm-voldown" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=vol_down&target=xiaomi')" class="px-2.5 py-1 bg-purple-600 active:bg-purple-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
+          <input readonly id="url-xm-voldown" value="http://__HOST__/api/siri?action=vol_down&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-xm-voldown')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+        </div>
+      </div>
+
+      <!-- Cuarto Modo Noche -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-indigo-500/30" data-target="xiaomi">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">🌙</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, modo noche en la Xiaomi"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Xiaomi</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Modo noche en el cuarto"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Cuarto</span>
               </div>
-              <div class="text-[10px] text-indigo-300">Xiaomi: Brillo 15/255 + temporizador 90m</div>
+              <div class="text-[10px] text-indigo-400">Brillo 15/255 + temporizador 90m</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=noche&target=xiaomi')" class="px-2.5 py-1 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=xm-noche" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=noche&target=xiaomi')" class="px-2.5 py-1 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-xm-noche" value="http://__HOST__/api/siri?action=noche&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -275,45 +431,25 @@
         </div>
       </div>
 
-      <!-- Xiaomi Modo Día -->
-      <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-amber-500/30" data-target="xiaomi">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <span class="text-lg">☀️</span>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, modo día en la Xiaomi"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Xiaomi</span>
-              </div>
-              <div class="text-[10px] text-amber-300">Xiaomi: Brillo 255/255</div>
-            </div>
-          </div>
-          <button onclick="probarSiri('/api/siri?action=dia&target=xiaomi')" class="px-2.5 py-1 bg-amber-600 active:bg-amber-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
-        </div>
-        <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
-          <input readonly id="url-xm-dia" value="http://__HOST__/api/siri?action=dia&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
-          <button onclick="copiar('url-xm-dia')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
-        </div>
-      </div>
-
-      <!-- Xiaomi SmartTube -->
+      <!-- Cuarto SmartTube -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-red-500/30" data-target="xiaomi">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="text-lg">📺</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, pon SmartTube"</span>
-                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Xiaomi</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Pon YouTube en el cuarto"</span>
+                <span class="text-[9px] px-1.5 py-0.2 bg-orange-950 text-orange-300 rounded border border-orange-700/60 font-bold">Cuarto</span>
               </div>
-              <div class="text-[10px] text-red-300">Lanza SmartTube (YouTube sin anuncios)</div>
+              <div class="text-[10px] text-red-400">Lanza SmartTube (YouTube sin anuncios)</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=reproducir&platform=smarttube&target=xiaomi')" class="px-2.5 py-1 bg-red-600 active:bg-red-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=xm-st" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=reproducir&platform=smarttube&target=xiaomi')" class="px-2.5 py-1 bg-red-600 active:bg-red-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-xm-st" value="http://__HOST__/api/siri?action=reproducir&platform=smarttube&target=xiaomi" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -321,7 +457,7 @@
         </div>
       </div>
 
-      <!-- ================= AMBAS (SALÓN / MAESTRO) ================= -->
+      <!-- ================= AMBAS (MAESTRO) ================= -->
       <!-- Ambas Encender -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-emerald-500/30" data-target="ambas">
         <div class="flex items-center justify-between">
@@ -329,15 +465,18 @@
             <span class="text-lg">⚡</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, enciende las teles"</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Enciende las teles"</span>
                 <span class="text-[9px] px-1.5 py-0.2 bg-purple-950 text-purple-300 rounded border border-purple-700/60 font-bold">Ambas</span>
               </div>
-              <div class="text-[10px] text-emerald-300">Despierta ambas pantallas simultáneamente</div>
+              <div class="text-[10px] text-emerald-400">Despierta salón y cuarto simultáneamente</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=encender&target=ambas')" class="px-2.5 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=ambas-on" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=encender&target=ambas')" class="px-2.5 py-1 bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-ambas-on" value="http://__HOST__/api/siri?action=encender&target=ambas" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -352,15 +491,18 @@
             <span class="text-lg">🔌</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, apaga las teles"</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Apaga las teles"</span>
                 <span class="text-[9px] px-1.5 py-0.2 bg-purple-950 text-purple-300 rounded border border-purple-700/60 font-bold">Ambas</span>
               </div>
-              <div class="text-[10px] text-rose-300">Apaga la LG y pone la Xiaomi en Standby</div>
+              <div class="text-[10px] text-rose-400">Apaga salón y pone el cuarto en Standby</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=apagar&target=ambas')" class="px-2.5 py-1 bg-rose-600 active:bg-rose-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=ambas-off" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=apagar&target=ambas')" class="px-2.5 py-1 bg-rose-600 active:bg-rose-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-ambas-off" value="http://__HOST__/api/siri?action=apagar&target=ambas" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -368,26 +510,29 @@
         </div>
       </div>
 
-      <!-- Ambas Modo Noche -->
+      <!-- Ambas Pausa -->
       <div class="shortcut-card glass-card p-3 rounded-2xl space-y-2 border border-indigo-500/30" data-target="ambas">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <span class="text-lg">🌙</span>
+            <span class="text-lg">⏯️</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, modo noche en el salón"</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Pausa la tele"</span>
                 <span class="text-[9px] px-1.5 py-0.2 bg-purple-950 text-purple-300 rounded border border-purple-700/60 font-bold">Ambas</span>
               </div>
-              <div class="text-[10px] text-indigo-300">Brillo al 6% y temporizador de 90m en ambas</div>
+              <div class="text-[10px] text-indigo-400">Alterna Play / Pausa en ambas teles</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=noche&target=ambas')" class="px-2.5 py-1 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=ambas-pausa" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=pausa&target=ambas')" class="px-2.5 py-1 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
-          <input readonly id="url-ambas-noche" value="http://__HOST__/api/siri?action=noche&target=ambas" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
-          <button onclick="copiar('url-ambas-noche')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
+          <input readonly id="url-ambas-pausa" value="http://__HOST__/api/siri?action=pausa&target=ambas" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
+          <button onclick="copiar('url-ambas-pausa')" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-0.5 rounded-lg font-bold">Copiar</button>
         </div>
       </div>
 
@@ -398,15 +543,18 @@
             <span class="text-lg">ℹ️</span>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-black style="color: var(--text-main);"">"Oye Siri, estado de las teles"</span>
+                <span class="text-xs font-black" style="color: var(--text-main);">"Estado de las teles"</span>
                 <span class="text-[9px] px-1.5 py-0.2 bg-purple-950 text-purple-300 rounded border border-purple-700/60 font-bold">Ambas</span>
               </div>
-              <div class="text-[10px] text-slate-400">Verifica si están encendidas o en espera</div>
+              <div class="text-[10px] text-slate-400">Comprueba si salón y cuarto están encendidas</div>
             </div>
           </div>
-          <button onclick="probarSiri('/api/siri?action=status')" class="px-2.5 py-1 bg-slate-700 active:bg-slate-600 text-white rounded-xl text-[10px] font-bold shadow">
-            Probar
-          </button>
+          <div class="flex items-center gap-1.5">
+            <a href="/api/shortcut?id=ambas-status" class="px-2 py-1 bg-emerald-600 active:bg-emerald-700 text-white rounded-xl text-[10px] font-bold shadow">📲 Añadir</a>
+            <button onclick="probarSiri('/api/siri?action=status')" class="px-2.5 py-1 bg-slate-700 active:bg-slate-600 text-white rounded-xl text-[10px] font-bold shadow">
+              Probar
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1 code-container p-1.5 rounded-xl">
           <input readonly id="url-ambas-status" value="http://__HOST__/api/siri?action=status" class="bg-transparent text-[10.5px] font-mono font-bold flex-1 outline-none px-1" style="color: var(--code-text);">
@@ -427,7 +575,7 @@
         <li>Añade la acción: <strong>"Obtener contenido de la URL"</strong>.</li>
         <li>Pega el enlace correspondiente que copiaste arriba.</li>
         <li>Añade debajo la acción: <strong>"Leer texto con la voz"</strong> con el resultado de la URL para que Siri te conteste en voz alta.</li>
-        <li>Pon como nombre del atajo la frase exacta que le dirás (ej. <em>"Enciende la tele LG"</em>).</li>
+        <li>Pon como nombre del atajo la frase exacta que le dirás (ej. <em>"Enciende la tele del salón"</em>) o pulsa <strong>📲 Añadir</strong> directamente en cualquier tarjeta.</li>
       </ol>
     </div>
 
@@ -456,12 +604,26 @@
       });
     }
 
-    function copiar(id) {
+    async function copiar(id) {
       const input = document.getElementById(id);
-      navigator.clipboard.writeText(input.value);
+      const txt = input ? input.value : '';
+      let ok = false;
+      if (navigator.clipboard && window.isSecureContext) {
+        try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
+      }
+      if (!ok && input) {
+        try {
+          input.focus();
+          input.select();
+          input.setSelectionRange(0, txt.length);
+          ok = document.execCommand('copy');
+        } catch (e) {}
+      }
       const t = document.getElementById('toastSiri');
-      t.classList.remove('hidden');
-      setTimeout(() => t.classList.add('hidden'), 2500);
+      if (t) {
+        t.classList.remove('hidden');
+        setTimeout(() => t.classList.add('hidden'), 2500);
+      }
     }
 
     async function probarSiri(url) {

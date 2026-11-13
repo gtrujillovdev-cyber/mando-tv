@@ -15,7 +15,7 @@
         var mql = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
         var sistemaOscuro = mql ? mql.matches : false;
         var efectivo = (modo === 'auto') ? (sistemaOscuro ? 'dark' : 'light') : modo;
-        document.documentElement.className = 'theme-' + efectivo;
+        document.documentElement.className = 'theme-' + efectivo + (efectivo === 'dark' ? ' dark' : '');
         document.documentElement.setAttribute('data-theme-mode', modo);
         var meta = document.getElementById('metaThemeColor');
         if (meta) meta.setAttribute('content', efectivo === 'light' ? '#f1f5f9' : '#07090e');
@@ -23,6 +23,11 @@
     })();
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = { darkMode: 'class' };
+    }
+  </script>
   <style>
     * {
       box-sizing: border-box;
@@ -461,8 +466,10 @@
   <div class="retro-lcd px-2.5 py-1 flex items-center justify-between text-[10.5px] tracking-wider flex-shrink-0 font-mono font-bold">
     <div class="flex items-center gap-1.5 truncate">
       <span id="lcdPwrDot" class="inline-block w-2.5 h-2.5 rounded-full bg-slate-400 transition-all flex-shrink-0"></span>
-      <span id="lcdTarget" class="truncate">TV: LG 65" · STANDBY</span>
-      <span class="opacity-50">|</span>
+      <span id="lcdTarget" class="truncate">SALÓN · STANDBY</span>
+      <span class="opacity-40">|</span>
+      <span id="lcdVol" class="flex-shrink-0">🔊 0</span>
+      <span class="opacity-40">|</span>
       <span id="lcdAudio" class="flex-shrink-0">ARC: SHARP</span>
     </div>
     <div class="flex items-center gap-2 flex-shrink-0 ml-1">
@@ -470,34 +477,30 @@
     </div>
   </div>
 
-  <!-- 2. CABECERA: PWR ON | SELECTOR MULTI-TV CON ESTADO EN TIEMPO REAL | PWR OFF -->
+  <!-- 2. CABECERA: BOTÓN POWER ÚNICO (ROJO=OFF/STANDBY / VERDE=ENCENDIDA) | SELECTOR TELE SALÓN / TELE CUARTO / AMBAS -->
   <div class="flex items-center justify-between gap-1.5 flex-shrink-0 w-full">
-    <button id="btnPowerOn" onclick="solicitarEncendido()" title="Encender TV" class="btn-power-on px-2.5 h-8 rounded-xl flex items-center justify-center gap-1 font-black text-xs active:scale-95 transition-all shadow flex-shrink-0">
-      <span>⚡</span> <span>ON</span>
+    <button id="btnPowerToggle" onclick="togglePower()" title="Tele Salón en Standby (Toca para encender)" class="btn-power-off px-3 h-8 rounded-xl flex items-center justify-center gap-1 font-black text-xs active:scale-95 transition-all shadow flex-shrink-0 min-w-[66px]">
+      <span>🔴</span> <span>OFF</span>
     </button>
 
-    <div class="flex-1 grid grid-cols-3 retro-selector-bar p-0.5 gap-1 h-8 items-center overflow-hidden">
-      <button onclick="setDispositivo('xiaomi')" id="tab-xiaomi" class="retro-tab active flex items-center justify-center gap-1 h-full px-1 text-[10.5px] font-black rounded-lg transition-all" style="white-space: nowrap;">
-        <span id="dot-xiaomi" class="inline-block w-2 h-2 rounded-full bg-slate-400 flex-shrink-0"></span>
-        <span class="truncate">Xiaomi</span>
-        <span id="badge-xiaomi" class="text-[7.5px] px-1 py-0.5 rounded font-mono font-black bg-slate-300 text-slate-800 flex-shrink-0 leading-none">OFF</span>
-      </button>
-      <button onclick="setDispositivo('lg')" id="tab-lg" class="retro-tab flex items-center justify-center gap-1 h-full px-1 text-[10.5px] font-black rounded-lg transition-all" style="white-space: nowrap;">
+    <div class="flex-1 grid retro-selector-bar p-0.5 gap-1 h-8 items-center overflow-hidden" style="grid-template-columns: 1.15fr 1.15fr 0.7fr;">
+      <button onclick="setDispositivo('lg')" id="tab-lg" title="Tele del Salón (LG 65&quot;)" class="retro-tab active flex items-center justify-center gap-1 h-full px-1 text-[10px] font-black rounded-lg transition-all" style="white-space: nowrap;">
         <span id="dot-lg" class="inline-block w-2 h-2 rounded-full bg-slate-400 flex-shrink-0"></span>
-        <span class="truncate">LG 65"</span>
+        <span>Tele Salón</span>
         <span id="badge-lg" class="text-[7.5px] px-1 py-0.5 rounded font-mono font-black bg-slate-300 text-slate-800 flex-shrink-0 leading-none">OFF</span>
       </button>
-      <button onclick="setDispositivo('ambas')" id="tab-ambas" class="retro-tab flex items-center justify-center gap-1 h-full px-1 text-[10.5px] font-black rounded-lg transition-all" style="white-space: nowrap;">
-        <span class="truncate">Ambas</span>
+      <button onclick="setDispositivo('xiaomi')" id="tab-xiaomi" title="Tele del Cuarto (Xiaomi)" class="retro-tab flex items-center justify-center gap-1 h-full px-1 text-[10px] font-black rounded-lg transition-all" style="white-space: nowrap;">
+        <span id="dot-xiaomi" class="inline-block w-2 h-2 rounded-full bg-slate-400 flex-shrink-0"></span>
+        <span>Tele Cuarto</span>
+        <span id="badge-xiaomi" class="text-[7.5px] px-1 py-0.5 rounded font-mono font-black bg-slate-300 text-slate-800 flex-shrink-0 leading-none">OFF</span>
+      </button>
+      <button onclick="setDispositivo('ambas')" id="tab-ambas" title="Ambas teles" class="retro-tab flex items-center justify-center gap-1 h-full px-1 text-[10px] font-black rounded-lg transition-all" style="white-space: nowrap;">
+        <span>Ambas</span>
       </button>
     </div>
-
-    <button id="btnPowerOff" onclick="solicitarApagado()" title="Apagar TV" class="btn-power-off px-2.5 h-8 rounded-xl flex items-center justify-center gap-1 font-black text-xs active:scale-95 transition-all shadow flex-shrink-0">
-      <span>⏻</span> <span>OFF</span>
-    </button>
   </div>
 
-  <!-- 3. SELECTOR DE FUENTES STREAMING (ACCESO DIRECTO TÁCTIL 2x3) & BARRA DE COMANDO -->
+  <!-- 3. APPS & BÚSQUEDA RÁPIDA (ZONA SUPERIOR) -->
   <div class="w-full flex-shrink-0 space-y-1">
     <div class="grid grid-cols-3 gap-1.5 w-full">
       <button type="button" onclick="lanzarPlataforma('smarttube')" id="plat-smarttube" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
@@ -536,83 +539,86 @@
     </form>
   </div>
 
-  <!-- 4. CONTROLES ANALÓGICOS: RETROILUMINACIÓN & VOLUMEN MAESTRO (CARGA REAL O 0%) -->
-  <div class="retro-sliders-box p-2 space-y-1 flex-shrink-0">
+  <!-- 4. MODOS DE IMAGEN COMPACTOS -->
+  <div class="grid grid-cols-5 gap-1.5 flex-shrink-0">
+    <button onclick="enviarNoche()" id="btnNoche" title="Modo Noche — toca para ciclar duración" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-indigo-500">
+      <div class="text-[11px] leading-none">🌙</div>
+      <div class="text-[10px] font-black leading-tight mt-0.5">Noche</div>
+      <div id="lblNocheMins" class="text-[8px] font-mono font-bold text-indigo-600 dark:text-indigo-300">6% • 90m</div>
+    </button>
+
+    <button onclick="enviarAccion('dia')" title="Modo Día (100% Brillo)" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-amber-500">
+      <div class="text-[11px] leading-none">☀️</div>
+      <div class="text-[10px] font-black leading-tight mt-0.5">Día</div>
+      <div class="text-[8px] font-mono font-bold text-amber-600 dark:text-amber-300">100%</div>
+    </button>
+
+    <button onclick="enviarAccion('cine')" title="Modo Cine" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-slate-500">
+      <div class="text-[11px] leading-none">🎬</div>
+      <div class="text-[10px] font-black leading-tight mt-0.5">Cine</div>
+      <div class="text-[8px] font-mono font-bold text-slate-600 dark:text-slate-400">D65</div>
+    </button>
+
+    <button onclick="enviarAccion('juego')" title="Modo Juego" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-emerald-500">
+      <div class="text-[11px] leading-none">🎮</div>
+      <div class="text-[10px] font-black leading-tight mt-0.5">Juego</div>
+      <div class="text-[8px] font-mono font-bold text-emerald-600 dark:text-emerald-400">9ms</div>
+    </button>
+
+    <button onclick="enviarAccion('descanso')" title="Modo Descanso Visual (25% brillo)" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-teal-500">
+      <div class="text-[11px] leading-none">👁️</div>
+      <div class="text-[10px] font-black leading-tight mt-0.5">Desc.</div>
+      <div class="text-[8px] font-mono font-bold text-teal-600 dark:text-teal-400">25%</div>
+    </button>
+  </div>
+
+  <!-- 5. SLIDERS ANALÓGICOS (VOLUMEN PRINCIPAL ARRIBA, BRILLO DEBAJO) -->
+  <div class="retro-sliders-box px-2.5 py-1.5 space-y-1 flex-shrink-0">
     <div>
       <div class="flex justify-between items-center text-[9.5px] font-mono font-black tracking-wider mb-0.5">
-        <span class="opacity-90">☀️ RETROILUMINACIÓN</span>
-        <span id="brilloVal" class="text-sky-600 dark:text-sky-400 font-extrabold text-[10.5px]">0%</span>
-      </div>
-      <input id="sliderBrillo" type="range" min="0" max="100" value="0" 
-        onpointerdown="_sliderBrilloActivo = true" 
-        ontouchstart="_sliderBrilloActivo = true" 
-        oninput="actualizarLabelBrillo(this.value)" 
-        onchange="enviarBrillo(this.value)" class="w-full">
-    </div>
-    <div>
-      <div class="flex justify-between items-center text-[9.5px] font-mono font-black tracking-wider mb-0.5">
-        <span class="opacity-90">🔊 VOLUMEN MAESTRO</span>
-        <span id="volVal" class="text-purple-600 dark:text-purple-400 font-extrabold text-[10.5px]">0%</span>
+        <span class="opacity-90">🔊 VOLUMEN</span>
+        <span id="volVal" class="text-purple-600 dark:text-purple-400 font-extrabold text-[11px]">0%</span>
       </div>
       <input id="sliderVol" type="range" min="0" max="100" value="0" 
         onpointerdown="_sliderVolActivo = true" 
+        onpointerup="_sliderVolActivo = false"
+        onpointercancel="_sliderVolActivo = false"
         ontouchstart="_sliderVolActivo = true" 
+        ontouchend="_sliderVolActivo = false"
+        ontouchcancel="_sliderVolActivo = false"
         oninput="actualizarLabelVol(this.value)" 
         onchange="enviarVolumen(this.value)" class="w-full slider-vol">
     </div>
+    <div>
+      <div class="flex justify-between items-center text-[9px] font-mono font-black tracking-wider mb-0.5">
+        <span class="opacity-80">☀️ BRILLO</span>
+        <span id="brilloVal" class="text-sky-600 dark:text-sky-400 font-extrabold text-[10px]">0%</span>
+      </div>
+      <input id="sliderBrillo" type="range" min="0" max="100" value="0" 
+        onpointerdown="_sliderBrilloActivo = true" 
+        onpointerup="_sliderBrilloActivo = false"
+        onpointercancel="_sliderBrilloActivo = false"
+        ontouchstart="_sliderBrilloActivo = true" 
+        ontouchend="_sliderBrilloActivo = false"
+        ontouchcancel="_sliderBrilloActivo = false"
+        oninput="actualizarLabelBrillo(this.value)" 
+        onchange="enviarBrillo(this.value)" class="w-full">
+    </div>
   </div>
 
-  <!-- 5. PRESETS CIRCADIANOS: DÍA, NOCHE, CINE, JUEGO, DESCANSO -->
-  <div class="grid grid-cols-5 gap-1.5 flex-shrink-0">
-    <!-- Noche (Brillo 6% + Timer de fábrica) -->
-    <button onclick="enviarNoche()" id="btnNoche" title="Modo Noche — toca para ciclar duración" class="btn-retro py-1.5 px-1 rounded-xl text-center border-l-4 border-indigo-500">
-      <div class="text-xs">🌙</div>
-      <div class="text-[10.5px] font-black leading-tight">Noche</div>
-      <div id="lblNocheMins" class="text-[8.5px] font-mono font-bold text-indigo-600 dark:text-indigo-300">6% • 90m</div>
-    </button>
-
-    <!-- Día (100% Brillo) -->
-    <button onclick="enviarAccion('dia')" title="Modo Día (100% Brillo)" class="btn-retro py-1.5 px-1 rounded-xl text-center border-l-4 border-amber-500">
-      <div class="text-xs">☀️</div>
-      <div class="text-[10.5px] font-black leading-tight">Día</div>
-      <div class="text-[8.5px] font-mono font-bold text-amber-600 dark:text-amber-300">100%</div>
-    </button>
-
-    <!-- Cine (Filmmaker 30%) -->
-    <button onclick="enviarAccion('cine')" title="Modo Cine" class="btn-retro py-1.5 px-1 rounded-xl text-center border-l-4 border-slate-500">
-      <div class="text-xs">🎬</div>
-      <div class="text-[10.5px] font-black leading-tight">Cine</div>
-      <div class="text-[8.5px] font-mono font-bold text-slate-600 dark:text-slate-400">30%</div>
-    </button>
-
-    <!-- Juego (Low Latency) -->
-    <button onclick="enviarAccion('juego')" title="Modo Juego" class="btn-retro py-1.5 px-1 rounded-xl text-center border-l-4 border-emerald-500">
-      <div class="text-xs">🎮</div>
-      <div class="text-[10.5px] font-black leading-tight">Juego</div>
-      <div class="text-[8.5px] font-mono font-bold text-emerald-600 dark:text-emerald-400">9ms</div>
-    </button>
-
-    <!-- Descanso Visual (25%) -->
-    <button onclick="enviarAccion('descanso')" title="Modo Descanso Visual (25% brillo)" class="btn-retro py-1.5 px-1 rounded-xl text-center border-l-4 border-teal-500">
-      <div class="text-xs">👁️</div>
-      <div class="text-[10.5px] font-black leading-tight">Desc.</div>
-      <div class="text-[8.5px] font-mono font-bold text-teal-600 dark:text-teal-400">25%</div>
-    </button>
-  </div>
-
-  <!-- 6. CONSOLA CENTRAL HI-FI: ROCKER VOL + CRUCETA D-PAD GIGANTE + ROCKER CH -->
+  <!-- 6. ZONA DEL PULGAR: ROCKER VOL + CRUCETA D-PAD + ROCKER CH/HDMI -->
   <div class="flex items-center justify-between gap-1.5 flex-shrink-0 my-0.5">
     
     <!-- Rocker Volumen Clásico -->
     <div class="retro-rocker-mod">
-      <button onclick="enviarAccion('vol_up')" title="Volumen +" class="btn-retro rocker-btn">
+      <button data-repeat="vol_up" onclick="enviarAccion('vol_up')" title="Volumen +" class="btn-retro rocker-btn">
         <span>+</span>
         <span class="sub-label">VOL</span>
       </button>
       <button onclick="enviarAccion('mute')" title="Silenciar / Mute" class="btn-retro rocker-sep-btn text-amber-600 dark:text-amber-400">
         🔇
       </button>
-      <button onclick="enviarAccion('vol_down')" title="Volumen -" class="btn-retro rocker-btn">
+      <button data-repeat="vol_down" onclick="enviarAccion('vol_down')" title="Volumen -" class="btn-retro rocker-btn">
         <span class="sub-label">VOL</span>
         <span>-</span>
       </button>
@@ -620,41 +626,41 @@
 
     <!-- Cruceta D-Pad Circular Retro (198px) -->
     <div class="retro-dpad-bezel mx-auto">
-      <button onclick="enviarAccion('up')" title="Arriba" class="dpad-key dpad-k-up">▲</button>
-      <button onclick="enviarAccion('down')" title="Abajo" class="dpad-key dpad-k-down">▼</button>
-      <button onclick="enviarAccion('left')" title="Izquierda" class="dpad-key dpad-k-left">◄</button>
-      <button onclick="enviarAccion('right')" title="Derecha" class="dpad-key dpad-k-right">►</button>
+      <button data-repeat="up" onclick="enviarAccion('up')" title="Arriba" class="dpad-key dpad-k-up">▲</button>
+      <button data-repeat="down" onclick="enviarAccion('down')" title="Abajo" class="dpad-key dpad-k-down">▼</button>
+      <button data-repeat="left" onclick="enviarAccion('left')" title="Izquierda" class="dpad-key dpad-k-left">◄</button>
+      <button data-repeat="right" onclick="enviarAccion('right')" title="Derecha" class="dpad-key dpad-k-right">►</button>
       <button onclick="enviarAccion('enter')" title="Aceptar / OK" class="dpad-k-center">OK</button>
     </div>
 
     <!-- Rocker Canales y HDMI -->
     <div class="retro-rocker-mod">
-      <button onclick="enviarAccion('ch_up')" title="Canal +" class="btn-retro rocker-btn">
+      <button data-repeat="ch_up" onclick="enviarAccion('ch_up')" title="Canal +" class="btn-retro rocker-btn">
         <span>+</span>
         <span class="sub-label">CH</span>
       </button>
       <button onclick="enviarAccion('source')" title="Entrada / HDMI" class="btn-retro rocker-sep-btn text-sky-600 dark:text-sky-400 font-mono text-[9.5px]">
         HDMI
       </button>
-      <button onclick="enviarAccion('ch_down')" title="Canal -" class="btn-retro rocker-btn">
+      <button data-repeat="ch_down" onclick="enviarAccion('ch_down')" title="Canal -" class="btn-retro rocker-btn">
         <span class="sub-label">CH</span>
         <span>-</span>
       </button>
     </div>
   </div>
 
-  <!-- 7. BOTONERA DE TRANSPORTE MULTIMEDIA TIPO CASSETTE / VCR -->
+  <!-- 7. TRANSPORTE PRINCIPAL (EN ZONA CÓMODA DEL PULGAR) -->
   <div class="grid grid-cols-5 gap-1.5 flex-shrink-0">
     <button onclick="enviarAccion('back')" title="Atrás" class="btn-retro h-11 rounded-xl flex items-center justify-center font-black text-lg">
       <span>↩</span>
     </button>
-    <button onclick="enviarAccion('rewind')" title="Rebobinar -10s" class="btn-retro h-11 rounded-xl flex items-center justify-center font-black text-lg">
+    <button data-repeat="rewind" onclick="enviarAccion('rewind')" title="Rebobinar -10s" class="btn-retro h-11 rounded-xl flex items-center justify-center font-black text-lg">
       <span>⏪</span>
     </button>
     <button onclick="enviarAccion('play_pause')" title="Play / Pausa" class="btn-retro h-11 rounded-xl text-white bg-gradient-to-b from-indigo-600 to-indigo-800 border-indigo-400/50 flex items-center justify-center text-xl shadow-md">
       ⏯️
     </button>
-    <button onclick="enviarAccion('fast_forward')" title="Avanzar +10s" class="btn-retro h-11 rounded-xl flex items-center justify-center font-black text-lg">
+    <button data-repeat="fast_forward" onclick="enviarAccion('fast_forward')" title="Avanzar +10s" class="btn-retro h-11 rounded-xl flex items-center justify-center font-black text-lg">
       <span>⏩</span>
     </button>
     <button onclick="enviarAccion('home')" title="Inicio (Home)" class="btn-retro h-11 rounded-xl flex items-center justify-center font-black text-lg">
@@ -662,49 +668,42 @@
     </button>
   </div>
 
-  <!-- 8. SISTEMA & CONMUTADOR DE BARRA SHARP VINTAGE -->
+  <!-- 8. UTILIDADES REALES DE SALÓN (AUDIO BARRA + MÚSICA + AJUSTES + QR INVITADOS + SIRI) -->
   <div class="grid grid-cols-5 gap-1.5 flex-shrink-0">
-    <button onclick="enviarAccion('settings')" title="Ajustes" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center font-bold text-[9px]">
-      <span class="text-sm">⚙️</span>
-      <span class="font-mono">MENU</span>
-    </button>
-    <button onclick="enviarAccion('info')" title="Información" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center font-bold text-[9px]">
-      <span class="text-sm">ℹ️</span>
-      <span class="font-mono">INFO</span>
-    </button>
-    <!-- SELECTOR DE SALIDA SHARP ARC -->
-    <button id="btnAudioSharp" onclick="conmutarSalidaAudio()" title="Conmutar Barra Sharp ARC / Altavoces TV" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-emerald-600 dark:text-emerald-400 font-black text-[9px] border-emerald-500/40">
+    <button id="btnAudioSharp" onclick="conmutarSalidaAudio()" title="Conmutar Barra Sharp ARC / Altavoces TV" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-emerald-600 dark:text-emerald-400 font-black text-[8.5px] border-emerald-500/50">
       <span class="text-sm">📢</span>
-      <span id="lblAudioOut" class="font-mono tracking-tight">ARC: SHARP</span>
+      <span id="lblAudioOut" class="font-mono tracking-tight">SHARP ARC</span>
     </button>
-    <button onclick="setPlataforma('smarttube'); buscarYReproducir(event);" title="SmartTube / YouTube" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-red-600 dark:text-red-400 font-bold text-[9px] border-red-500/40">
-      <span class="text-sm">📺</span>
-      <span class="font-mono">TUBE</span>
-    </button>
-    <button onclick="enviarAccion('solo_audio')" title="Solo Audio (Pantalla Off)" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-amber-600 dark:text-amber-300 font-bold text-[9px] border-amber-500/40">
+    <button onclick="enviarAccion('solo_audio')" title="Solo Audio (apaga pantalla dejando sonido)" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-amber-600 dark:text-amber-300 font-bold text-[8.5px] border-amber-500/40">
       <span class="text-sm">📻</span>
-      <span class="font-mono">AUDIO</span>
+      <span class="font-mono">SIN PANT.</span>
     </button>
+    <button onclick="enviarAccion('settings')" title="Ajustes de la TV" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center font-bold text-[8.5px]">
+      <span class="text-sm">⚙️</span>
+      <span class="font-mono">AJUSTES</span>
+    </button>
+    <button onclick="abrirModalInvitados()" title="Pasar mando por QR a invitados" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-emerald-700 dark:text-emerald-300 font-black text-[8.5px] border-emerald-500/40">
+      <span class="text-sm">📲</span>
+      <span class="font-mono">QR</span>
+    </button>
+    <a href="/siri" title="Atajos de Voz Siri" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-sky-700 dark:text-sky-300 font-black text-[8.5px] border-sky-500/40">
+      <span class="text-sm">🎙️</span>
+      <span class="font-mono">SIRI</span>
+    </a>
   </div>
 
-  <!-- 9. PIE DE PÁGINA: ESTADO DEL SERVICIO + INVITADOS + TEMA + HUB SIRI -->
+  <!-- 9. PIE DE PÁGINA DISCRETO: ESTADO + INFO + TEMA -->
   <div class="flex items-center justify-between text-[10px] px-1 border-t border-[var(--divider)] pt-1 flex-shrink-0 font-mono">
     <div class="flex items-center gap-1.5 truncate">
-      <span id="statusTxt" class="font-bold truncate max-w-[100px] opacity-90">READY</span>
+      <span id="statusTxt" class="font-bold truncate max-w-[170px] opacity-90">READY</span>
     </div>
     <div class="flex items-center gap-1">
-      <!-- Botón Pasar Mando a Invitados (QR / AirDrop) -->
-      <button onclick="abrirModalInvitados()" title="Pasar mando a invitados" class="flex items-center gap-1 font-bold text-[9px] text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-800/60 active:scale-95 transition-all shadow-sm">
-        <span>📲</span> <span>INVITADOS</span>
+      <button onclick="enviarAccion('info')" title="Información en pantalla" class="theme-toggle-btn px-1.5 py-0.5 rounded-lg text-[9px] flex items-center gap-1 active:scale-95 transition-all shadow-sm">
+        ℹ️ <span>INFO</span>
       </button>
-      <!-- Conmutador de Tema: Auto / Claro / Oscuro -->
       <button id="btnTema" onclick="ciclarTema()" title="Cambiar tema de apariencia" class="theme-toggle-btn px-1.5 py-0.5 rounded-lg text-[9px] flex items-center gap-1 active:scale-95 transition-all shadow-sm">
         🌓 <span>AUTO</span>
       </button>
-      <!-- Enlace a Hub Siri -->
-      <a href="/siri" class="flex items-center gap-1 font-bold text-[9px] text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 rounded-lg border border-sky-300 dark:border-sky-800/60 active:scale-95 transition-all shadow-sm">
-        <span>🎙️</span> <span>SIRI</span>
-      </a>
     </div>
   </div>
 
@@ -722,7 +721,10 @@
 
     <!-- Código QR -->
     <div class="p-2 bg-white rounded-xl inline-block shadow-inner mx-auto border border-slate-200">
-      <img id="qrInvitadosImg" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=http://192.168.1.193:8899" alt="QR Mando TV" class="w-40 h-40 mx-auto rounded-lg">
+      <img id="qrInvitadosImg" src="" alt="QR Mando TV" class="w-40 h-40 mx-auto rounded-lg" onerror="this.classList.add('hidden'); document.getElementById('qrFallbackUrl').classList.remove('hidden');">
+      <div id="qrFallbackUrl" class="hidden w-40 py-6 px-2 text-slate-900 font-mono font-bold text-xs break-all">
+        http://mac-pro-2014.local:8899
+      </div>
     </div>
 
     <p class="text-[11px] font-semibold opacity-90 leading-snug" style="color: var(--btn-text-sub)">
@@ -737,7 +739,7 @@
       </button>
 
       <button onclick="copiarEnlaceMando()" class="w-full py-1.5 px-3 bg-[var(--btn-bg)] border border-[var(--btn-border)] active:scale-95 font-bold text-[10.5px] rounded-xl flex items-center justify-center gap-1.5 transition-all" style="color: var(--btn-text)">
-        <span>📋</span> <span id="lblCopiarEnlace">Copiar Enlace (192.168.1.193:8899)</span>
+        <span>📋</span> <span id="lblCopiarEnlace">Copiar Enlace</span>
       </button>
     </div>
 
@@ -748,12 +750,17 @@
 </div>
 
 <script>
-  let dispositivoActual = localStorage.getItem('mando_target') || 'xiaomi';
+  let dispositivoActual = localStorage.getItem('mando_target') || 'lg';
   let plataformaActual = 'smarttube';
   let audioEsSharp = true;
   let timerActualMinutos = 0;
   let _sliderBrilloActivo = false;
   let _sliderVolActivo = false;
+  let _ultimoCambioSliderTs = 0;
+  let _serverLanIp = '';
+  let _estadoActualTv = 'standby';
+  let _estadoLgCache = 'standby';
+  let _estadoXiaomiCache = 'standby';
 
   const placeholders = {
     'smarttube': '🔍 Buscar o abrir en SmartTube...',
@@ -769,8 +776,41 @@
     setTimeout(() => {
       setDispositivo(dispositivoActual);
       actualizarBotonTema();
+      iniciarAutoRepeticion();
     }, 0);
   });
+
+  function iniciarAutoRepeticion() {
+    document.querySelectorAll('[data-repeat]').forEach(btn => {
+      const cmd = btn.getAttribute('data-repeat');
+      let holdTimer = null;
+      let repInterval = null;
+      const detener = () => {
+        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+        if (repInterval) { clearInterval(repInterval); repInterval = null; }
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        btn.dataset.holdFired = '0';
+        detener();
+        holdTimer = setTimeout(() => {
+          btn.dataset.holdFired = '1';
+          enviarAccion(cmd);
+          repInterval = setInterval(() => enviarAccion(cmd), 135);
+        }, 380);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => {
+        btn.addEventListener(ev, detener);
+      });
+      btn.addEventListener('click', (e) => {
+        if (btn.dataset.holdFired === '1') {
+          btn.dataset.holdFired = '0';
+          e.stopImmediatePropagation();
+          e.preventDefault();
+        }
+      }, true);
+    });
+  }
 
   /* =======================================================================
      SISTEMA DE TEMAS: AUTOMÁTICO (SISTEMA) | CLARO | OSCURO
@@ -783,8 +823,9 @@
     localStorage.setItem('mando_theme', modo);
     const efectivo = (modo === 'auto') ? obtenerTemaSistema() : modo;
 
-    document.documentElement.classList.remove('theme-light', 'theme-dark');
+    document.documentElement.classList.remove('theme-light', 'theme-dark', 'dark');
     document.documentElement.classList.add('theme-' + efectivo);
+    if (efectivo === 'dark') document.documentElement.classList.add('dark');
     document.documentElement.setAttribute('data-theme-mode', modo);
 
     const meta = document.getElementById('metaThemeColor');
@@ -867,13 +908,13 @@
       const el = document.getElementById('tab-' + t);
       if (!el) return;
       if (t === target) {
-        el.className = 'retro-tab active flex items-center justify-center gap-1 h-full px-1 text-[10.5px] font-black rounded-lg transition-all';
+        el.className = 'retro-tab active flex items-center justify-center gap-1 h-full px-1 text-[10px] font-black rounded-lg transition-all';
       } else {
-        el.className = 'retro-tab flex items-center justify-center gap-1 h-full px-1 text-[10.5px] font-black rounded-lg transition-all';
+        el.className = 'retro-tab flex items-center justify-center gap-1 h-full px-1 text-[10px] font-black rounded-lg transition-all';
       }
     });
 
-    const nombreLcd = target === 'ambas' ? 'TV: AMBAS' : (target === 'lg' ? 'TV: LG 65"' : 'TV: XIAOMI');
+    const nombreLcd = target === 'ambas' ? 'AMBAS' : (target === 'lg' ? 'TELE SALÓN' : 'TELE CUARTO');
     const lcdEl = document.getElementById('lcdTarget');
     if (lcdEl) lcdEl.textContent = nombreLcd;
 
@@ -882,8 +923,12 @@
       btnTube.innerHTML = (target === 'lg') ? '▶️ <span>YouTube</span>' : '📺 <span id="lblTube">SmartTube</span>';
     }
 
+    // Actualizar inmediatamente el botón Power según el estado en memoria de la tele seleccionada
+    const stActual = (target === 'lg') ? _estadoLgCache : (target === 'xiaomi' ? _estadoXiaomiCache : ((_estadoLgCache === 'on' || _estadoXiaomiCache === 'on') ? 'on' : (_estadoLgCache === 'booting' || _estadoXiaomiCache === 'booting' ? 'booting' : 'standby')));
+    actualizarBotonPower(stActual);
+
     actualizarVisualPlataformas();
-    actualizarStatus('CONTROL: ' + target.toUpperCase());
+    actualizarStatus('CONTROL: ' + nombreLcd);
     sincronizarEstadoServidor();
   }
 
@@ -967,14 +1012,28 @@
 
   async function enviarAccion(cmd, val = '0') {
     vibrar();
+    if (cmd === 'vol_up' || cmd === 'vol_down') {
+      const sVol = document.getElementById('sliderVol');
+      const vLbl = document.getElementById('volVal');
+      const lcdVol = document.getElementById('lcdVol');
+      if (sVol) {
+        const delta = (cmd === 'vol_up') ? 1 : -1;
+        const nuevo = Math.max(0, Math.min(100, (parseInt(sVol.value, 10) || 0) + delta));
+        sVol.value = nuevo;
+        if (vLbl) vLbl.textContent = nuevo + '%';
+        if (lcdVol) lcdVol.textContent = '🔊 ' + nuevo;
+      }
+    }
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
     try {
       const url = '/api/action?cmd=' + encodeURIComponent(cmd) + '&target=' + encodeURIComponent(dispositivoActual) + '&val=' + encodeURIComponent(val);
-      const res = await fetch(url);
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
       const data = await res.json();
       if (data.ok === false) {
         actualizarStatus('⚠ ' + (data.mensaje || 'ERROR'));
         if (navigator.vibrate) navigator.vibrate([70, 40, 70]);
-        const btnOn = document.getElementById('btnPowerOn');
+        const btnOn = document.getElementById('btnPowerToggle');
         if (btnOn) {
           btnOn.classList.add('ring-4', 'ring-amber-400', 'animate-pulse');
           setTimeout(() => btnOn.classList.remove('ring-4', 'ring-amber-400', 'animate-pulse'), 2500);
@@ -983,9 +1042,31 @@
         actualizarStatus(data.mensaje);
       }
       clearTimeout(_syncTimeout);
-      _syncTimeout = setTimeout(sincronizarEstadoServidor, 800);
+      const delaySync = (cmd === 'vol_up' || cmd === 'vol_down' || cmd === 'mute' || cmd === 'set_volumen') ? 250 : 600;
+      _syncTimeout = setTimeout(sincronizarEstadoServidor, delaySync);
     } catch(e) {
       actualizarStatus('ERR TRANSMISIÓN');
+    } finally {
+      if (abortTimer) clearTimeout(abortTimer);
+    }
+  }
+
+  function actualizarBotonAudioUI() {
+    const lbl = audioEsSharp ? 'SHARP ARC' : 'ALTAVOZ TV';
+    const lcdTxt = audioEsSharp ? 'ARC: SHARP' : 'SPK: TV';
+    const lblEl = document.getElementById('lblAudioOut');
+    const lcdEl = document.getElementById('lcdAudio');
+    const btnEl = document.getElementById('btnAudioSharp');
+    if (lblEl) lblEl.textContent = lbl;
+    if (lcdEl) lcdEl.textContent = lcdTxt;
+    if (btnEl) {
+      if (audioEsSharp) {
+        btnEl.style.borderColor = '#10b981';
+        btnEl.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.35)';
+      } else {
+        btnEl.style.borderColor = '';
+        btnEl.style.boxShadow = '';
+      }
     }
   }
 
@@ -993,10 +1074,7 @@
     vibrar();
     audioEsSharp = !audioEsSharp;
     const cmd = audioEsSharp ? 'audio_sharp' : 'audio_tv';
-    const label = audioEsSharp ? 'ARC: SHARP' : 'SPK: TV';
-    const lcdTxt = audioEsSharp ? 'ARC: SHARP' : 'SPK: TV';
-    document.getElementById('lblAudioOut').textContent = label;
-    document.getElementById('lcdAudio').textContent = lcdTxt;
+    actualizarBotonAudioUI();
     enviarAccion(cmd);
     actualizarStatus(audioEsSharp ? 'AUDIO: BARRA SHARP' : 'AUDIO: ALTAVOCES TV');
   }
@@ -1006,29 +1084,68 @@
   }
   function enviarBrillo(v) {
     _sliderBrilloActivo = false;
+    _ultimoCambioSliderTs = Date.now();
     enviarAccion('set_brillo', v);
   }
 
   function actualizarLabelVol(v) {
     document.getElementById('volVal').textContent = v + '%';
+    const lcdVol = document.getElementById('lcdVol');
+    if (lcdVol) lcdVol.textContent = '🔊 ' + v;
   }
   function enviarVolumen(v) {
     _sliderVolActivo = false;
+    _ultimoCambioSliderTs = Date.now();
     enviarAccion('set_volumen', v);
+  }
+
+  function _nombreAmigable(target) {
+    return target === 'lg' ? 'TELE SALÓN' : (target === 'xiaomi' ? 'TELE CUARTO' : 'AMBAS');
+  }
+
+  function actualizarBotonPower(st) {
+    _estadoActualTv = st;
+    const btn = document.getElementById('btnPowerToggle');
+    if (!btn) return;
+    const nom = _nombreAmigable(dispositivoActual);
+    if (st === 'on') {
+      // ESTADO ENCENDIDA: Botón VERDE vibrante (indicador activo) -> Al pulsar apaga
+      btn.className = 'btn-power-on px-3 h-8 rounded-xl flex items-center justify-center gap-1 font-black text-xs active:scale-95 transition-all shadow flex-shrink-0 min-w-[66px]';
+      btn.innerHTML = '<span>🟢</span> <span>ON</span>';
+      btn.title = nom + ' ENCENDIDA (Toca para apagar)';
+    } else if (st === 'booting') {
+      // ARRANCANDO / DESPERTANDO: Botón ÁMBAR parpadeante
+      btn.className = 'bg-amber-500 text-slate-950 animate-pulse px-3 h-8 rounded-xl flex items-center justify-center gap-1 font-black text-xs active:scale-95 transition-all shadow flex-shrink-0 min-w-[66px]';
+      btn.innerHTML = '<span>⏳</span> <span>INIC</span>';
+      btn.title = 'Iniciando ' + nom + '...';
+    } else {
+      // ESTADO APAGADA / STANDBY: Botón ROJO -> Al pulsar enciende
+      btn.className = 'btn-power-off px-3 h-8 rounded-xl flex items-center justify-center gap-1 font-black text-xs active:scale-95 transition-all shadow flex-shrink-0 min-w-[66px]';
+      btn.innerHTML = '<span>🔴</span> <span>OFF</span>';
+      btn.title = nom + ' EN STANDBY (Toca para encender)';
+    }
+  }
+
+  function togglePower() {
+    if (_estadoActualTv === 'on') {
+      solicitarApagado();
+    } else {
+      solicitarEncendido();
+    }
   }
 
   function solicitarEncendido() {
     vibrar();
+    actualizarBotonPower('booting');
     enviarAccion('encender');
-    actualizarStatus('ENCENDIENDO ' + dispositivoActual.toUpperCase());
+    actualizarStatus('ENCENDIENDO ' + _nombreAmigable(dispositivoActual));
   }
 
   function solicitarApagado() {
     vibrar();
-    if (confirm('¿Poner en Standby / Apagar ' + dispositivoActual.toUpperCase() + '?')) {
-      enviarAccion('apagar');
-      actualizarStatus('APAGANDO...');
-    }
+    actualizarBotonPower('standby');
+    enviarAccion('apagar');
+    actualizarStatus('APAGANDO ' + _nombreAmigable(dispositivoActual));
   }
 
   function confirmarCancelarTimer() {
@@ -1045,9 +1162,12 @@
   async function sincronizarEstadoServidor() {
     if (_syncEnCurso) return;
     _syncEnCurso = true;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
     try {
-      const res = await fetch('/api/status');
+      const res = await fetch('/api/status', ctrl ? { signal: ctrl.signal } : undefined);
       const data = await res.json();
+      if (data.server_ip) _serverLanIp = data.server_ip;
       
       let secRest = 0;
       if (dispositivoActual === 'lg') secRest = data.timer_lg;
@@ -1065,6 +1185,8 @@
 
       const lgSt = data.lg_state || (data.lg_online ? 'on' : 'standby');
       const xmSt = data.xiaomi_state || (data.xiaomi_online ? 'on' : 'standby');
+      _estadoLgCache = lgSt;
+      _estadoXiaomiCache = xmSt;
 
       const lgDot = document.getElementById('dot-lg');
       const xmDot = document.getElementById('dot-xiaomi');
@@ -1077,7 +1199,8 @@
       if (xmBadge) { xmBadge.className = estiloBadge(xmSt); xmBadge.textContent = textoBadge(xmSt); }
 
       const stActual = (dispositivoActual === 'lg') ? lgSt : (dispositivoActual === 'xiaomi' ? xmSt : ((lgSt === 'on' || xmSt === 'on') ? 'on' : (lgSt === 'booting' || xmSt === 'booting' ? 'booting' : 'standby')));
-      const nombreDisp = (dispositivoActual === 'lg') ? 'LG 65"' : (dispositivoActual === 'xiaomi' ? 'XIAOMI' : 'AMBAS');
+      const nombreDisp = (dispositivoActual === 'lg') ? 'TELE SALÓN' : (dispositivoActual === 'xiaomi' ? 'TELE CUARTO' : 'AMBAS');
+      actualizarBotonPower(stActual);
 
       const lcdDot = document.getElementById('lcdPwrDot');
       if (lcdDot) lcdDot.className = estiloDot(stActual);
@@ -1085,11 +1208,11 @@
       const lcdTarget = document.getElementById('lcdTarget');
       if (lcdTarget) {
         if (stActual === 'on') {
-          lcdTarget.textContent = `TV: ${nombreDisp} · ON`;
+          lcdTarget.textContent = `${nombreDisp} · ON`;
         } else if (stActual === 'booting') {
-          lcdTarget.textContent = `TV: ${nombreDisp} · INICIANDO...`;
+          lcdTarget.textContent = `${nombreDisp} · INIC...`;
         } else {
-          lcdTarget.textContent = `TV: ${nombreDisp} · STANDBY`;
+          lcdTarget.textContent = `${nombreDisp} · STANDBY`;
         }
       }
 
@@ -1101,10 +1224,7 @@
         brilloReal = (lgSt === 'on') ? (data.lg_backlight ?? 0) : 0;
         if (data.lg_audio) {
           audioEsSharp = (data.lg_audio !== 'tv_speaker');
-          const lblAudio = document.getElementById('lblAudioOut');
-          const lcdAudio = document.getElementById('lcdAudio');
-          if (lblAudio) lblAudio.textContent = audioEsSharp ? 'ARC: SHARP' : 'SPK: TV';
-          if (lcdAudio) lcdAudio.textContent = audioEsSharp ? 'ARC: SHARP' : 'SPK: TV';
+          actualizarBotonAudioUI();
         }
       } else if (dispositivoActual === 'xiaomi') {
         volReal = (xmSt === 'on') ? (data.xiaomi_vol ?? 0) : 0;
@@ -1112,15 +1232,23 @@
       } else {
         volReal = Math.max((lgSt === 'on' ? (data.lg_vol ?? 0) : 0), (xmSt === 'on' ? (data.xiaomi_vol ?? 0) : 0));
         brilloReal = Math.max((lgSt === 'on' ? (data.lg_backlight ?? 0) : 0), (xmSt === 'on' ? (data.xiaomi_backlight ?? 0) : 0));
+        if (lgSt === 'on' && data.lg_audio) {
+          audioEsSharp = (data.lg_audio !== 'tv_speaker');
+          actualizarBotonAudioUI();
+        }
       }
 
-      if (!_sliderVolActivo) {
+      const lcdVol = document.getElementById('lcdVol');
+      if (lcdVol) lcdVol.textContent = '🔊 ' + volReal;
+
+      const sliderEnGracia = (Date.now() - _ultimoCambioSliderTs) < 2500;
+      if (!_sliderVolActivo && !sliderEnGracia) {
         const sVol = document.getElementById('sliderVol');
         const vLbl = document.getElementById('volVal');
         if (sVol) sVol.value = volReal;
         if (vLbl) vLbl.textContent = volReal + '%';
       }
-      if (!_sliderBrilloActivo) {
+      if (!_sliderBrilloActivo && !sliderEnGracia) {
         const sBrillo = document.getElementById('sliderBrillo');
         const bLbl = document.getElementById('brilloVal');
         if (sBrillo) sBrillo.value = brilloReal;
@@ -1138,6 +1266,7 @@
         }
       }
     } catch(e) {} finally {
+      if (abortTimer) clearTimeout(abortTimer);
       _syncEnCurso = false;
     }
   }
@@ -1154,7 +1283,7 @@
   let _pollInterval = null;
   function iniciarPoll() {
     if (_pollInterval) return;
-    _pollInterval = setInterval(sincronizarEstadoServidor, 4000);
+    _pollInterval = setInterval(sincronizarEstadoServidor, 2500);
   }
   function detenerPoll() {
     if (_pollInterval) { clearInterval(_pollInterval); _pollInterval = null; }
@@ -1172,13 +1301,55 @@
   }
 
   /* MODAL INVITADOS & COMPARTIR */
+  function _obtenerUrlInvitados() {
+    const h = window.location.hostname;
+    const p = window.location.port ? (':' + window.location.port) : ':8899';
+    if ((h === 'localhost' || h === '127.0.0.1' || !h) && _serverLanIp) {
+      return 'http://' + _serverLanIp + p;
+    }
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.origin.includes('127.0.0.1') && !window.location.origin.includes('localhost')) {
+      return window.location.origin;
+    }
+    const host = _serverLanIp || 'mac-pro-2014.local';
+    return 'http://' + host + p;
+  }
+
+  async function copiarTextoSeguro(texto) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(texto);
+        return true;
+      } catch(e) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch(e) {
+      return false;
+    }
+  }
+
   function abrirModalInvitados() {
     vibrar();
-    const url = window.location.origin || 'http://192.168.1.193:8899';
+    const url = _obtenerUrlInvitados();
     const qrImg = document.getElementById('qrInvitadosImg');
-    if (qrImg) qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(url);
+    const qrFb = document.getElementById('qrFallbackUrl');
+    if (qrFb) { qrFb.textContent = url; qrFb.classList.add('hidden'); }
+    if (qrImg) {
+      qrImg.classList.remove('hidden');
+      qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(url);
+    }
     const lbl = document.getElementById('lblCopiarEnlace');
-    if (lbl) lbl.textContent = 'Copiar Enlace (' + (window.location.host || '192.168.1.193:8899') + ')';
+    if (lbl) lbl.textContent = 'Copiar Enlace (' + url.replace(/^https?:\/\//, '') + ')';
     const m = document.getElementById('modalInvitados');
     if (m) m.classList.remove('hidden');
   }
@@ -1190,7 +1361,7 @@
 
   async function compartirNativo() {
     vibrar();
-    const shareUrl = window.location.origin || 'http://192.168.1.193:8899';
+    const shareUrl = _obtenerUrlInvitados();
     if (navigator.share) {
       try {
         await navigator.share({
@@ -1198,20 +1369,22 @@
           text: 'Mando de la tele (conéctate primero al Wi-Fi de casa)',
           url: shareUrl
         });
-      } catch(e) {}
-    } else {
-      copiarEnlaceMando();
+        return;
+      } catch(e) {
+        if (e && e.name === 'AbortError') return;
+      }
     }
+    copiarEnlaceMando();
   }
 
-  function copiarEnlaceMando() {
+  async function copiarEnlaceMando() {
     vibrar();
-    const shareUrl = window.location.origin || 'http://192.168.1.193:8899';
-    navigator.clipboard.writeText(shareUrl);
+    const shareUrl = _obtenerUrlInvitados();
+    const ok = await copiarTextoSeguro(shareUrl);
     const lbl = document.getElementById('lblCopiarEnlace');
     if (lbl) {
       const orig = lbl.textContent;
-      lbl.textContent = '¡Copiado al portapapeles!';
+      lbl.textContent = ok ? '¡Copiado al portapapeles!' : shareUrl;
       setTimeout(() => lbl.textContent = orig, 2500);
     }
   }

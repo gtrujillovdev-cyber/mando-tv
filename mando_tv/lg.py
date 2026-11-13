@@ -242,10 +242,16 @@ async def _ejecutar(accion: str, p: Dict):
         await s.req("ssap://audio/setMute", {"mute": p.get("mute", True)})
         return True
     if accion == "vol_up":
-        await s.req("ssap://audio/volumeUp")
+        try:
+            await s.boton("VOLUMEUP")
+        except Exception:
+            await s.req("ssap://audio/volumeUp")
         return True
     if accion == "vol_down":
-        await s.req("ssap://audio/volumeDown")
+        try:
+            await s.boton("VOLUMEDOWN")
+        except Exception:
+            await s.req("ssap://audio/volumeDown")
         return True
     if accion == "ajustes":
         await _alerta_con_ajuste(p.get("mensaje", "Aplicando configuración..."),
@@ -474,5 +480,8 @@ def lg_volumen(nivel: int):
     run_lg("volumen", {"volumen": nivel})
 
 
-def lg_mute():
-    run_lg("mute", {"mute": True})
+def lg_mute(mute: Optional[bool] = None):
+    if mute is None:
+        run_lg("tecla", {"tecla": "MUTE"})
+    else:
+        run_lg("mute", {"mute": mute})

@@ -23,10 +23,11 @@ def main():
     res = subprocess.run(['osascript', '-e', 'tell application "Shortcuts" to get name of every shortcut'], capture_output=True, text=True)
     actuales = {norm(s) for s in res.stdout.strip().split(',') if s.strip()}
 
-    pendientes = [(slug, nombre) for slug, nombre, _ in ATAJOS if norm(nombre) not in actuales]
-    print(f"Total catálogo: {len(ATAJOS)} | Ya en Mac: {len(actuales)} | Faltan por instalar: {len(pendientes)}")
+    # Siempre instala todos para actualizar URLs aunque el nombre ya exista
+    pendientes = [(slug, nombre) for slug, nombre, _ in ATAJOS]
+    print(f"Total catálogo: {len(ATAJOS)} | Ya en Mac: {len(actuales)} | Instalando/actualizando: {len(pendientes)}")
 
-    # 2. Instalar cada atajo pendiente
+    # 2. Instalar/reemplazar cada atajo
     for i, (slug, nombre) in enumerate(pendientes, 1):
         src = os.path.join(shortcuts_dir, f"{slug}.shortcut")
         if not os.path.exists(src):
@@ -41,13 +42,19 @@ def main():
         subprocess.run(['open', dst])
         time.sleep(0.7)
 
-        # Confirmar el diálogo "Añadir atajo" pulsando Return con System Events
+        # Confirmar el diálogo: si hay "Reemplazar" (atajo ya existe) lo pulsa; si no, pulsa Return (Añadir)
         subprocess.run(['osascript', '-e', '''
         tell application "System Events"
             tell application process "Shortcuts"
                 set frontmost to true
-                delay 0.2
-                keystroke return
+                delay 0.35
+                try
+                    click button "Reemplazar" of sheet 1 of window 1
+                on error
+                    try
+                        keystroke return
+                    end try
+                end try
             end tell
         end tell
         '''])

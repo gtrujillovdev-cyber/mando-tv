@@ -123,12 +123,18 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
         else:
             xiaomi.conectar_adb_xiaomi()
 
-        if plataforma == "movistar" and dial:
-            cmds = ["am start -n com.movistarplus.androidtv/.MainActivity", "sleep 2.5"]
-            for d in dial:
-                cmds.append(f"input keyevent {7 + int(d)}")
-                cmds.append("sleep 0.15")
-            cmds.append("input keyevent 66")  # ENTER
+        if plataforma == "movistar":
+            cmds = [
+                "am start -n com.movistarplus.androidtv/.MainActivity",
+                "sleep 3.2",
+                "input keyevent 66",  # ENTER para seleccionar perfil Hogar
+            ]
+            if dial:
+                cmds.append("sleep 2.2")
+                for d in dial:
+                    cmds.append(f"input keyevent {7 + int(d)}")
+                    cmds.append("sleep 0.18")
+                cmds.append("input keyevent 66")  # Confirmar dial
             xiaomi.ejecutar_adb_xiaomi(" && ".join(cmds))
         elif plataforma in APPS_XIAOMI:
             comp = APPS_XIAOMI[plataforma]
@@ -156,17 +162,24 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
 
-        # Sintonización secuencial de dial si es canal de Movistar
-        if dial and plataforma == "movistar":
-            def _enviar_dial_lg(digitos: str):
-                time.sleep(2.8)
-                for d in digitos:
-                    lg.run_lg("tecla", {"tecla": d})
-                    time.sleep(0.18)
-                time.sleep(0.3)
+        # Manejo de Movistar Plus+: entrar en perfil Hogar y sintonizar dial
+        if plataforma == "movistar":
+            def _secuencia_movistar_lg(digitos: str = None):
+                # 1. Esperar a que Movistar abra y cargue la pantalla de perfiles
+                time.sleep(3.5)
+                # 2. Seleccionar perfil 'Hogar' (ENTER)
                 lg.run_lg("tecla", {"tecla": "ENTER"})
 
-            threading.Thread(target=_enviar_dial_lg, args=(dial,), daemon=True).start()
+                # 3. Si se pidió un canal concreto, esperar a que cargue el entorno Hogar y marcar dial
+                if digitos:
+                    time.sleep(2.2)
+                    for d in digitos:
+                        lg.run_lg("tecla", {"tecla": d})
+                        time.sleep(0.2)
+                    time.sleep(0.3)
+                    lg.run_lg("tecla", {"tecla": "ENTER"})
+
+            threading.Thread(target=_secuencia_movistar_lg, args=(dial,), daemon=True).start()
 
     if dial:
         return f"Poniendo {q_clean} (Dial {dial}) en Movistar Plus+"

@@ -761,6 +761,7 @@
   let _estadoActualTv = 'standby';
   let _estadoLgCache = 'standby';
   let _estadoXiaomiCache = 'standby';
+  let _fallosSyncConsecutivos = 0;
 
   const placeholders = {
     'smarttube': '🔍 Buscar o abrir en SmartTube...',
@@ -1265,7 +1266,17 @@
           lcdTimer.className = 'cursor-pointer font-bold opacity-80';
         }
       }
-    } catch(e) {} finally {
+      _fallosSyncConsecutivos = 0;
+    } catch(e) {
+      _fallosSyncConsecutivos++;
+      if (_fallosSyncConsecutivos >= 3) {
+        const lcdTarget = document.getElementById('lcdTarget');
+        if (lcdTarget) lcdTarget.textContent = '⚠️ SERVIDOR DESCONECTADO';
+        const lcdDot = document.getElementById('lcdPwrDot');
+        if (lcdDot) lcdDot.className = 'inline-block w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping flex-shrink-0';
+        actualizarStatus('RECONECTANDO SERVIDOR...');
+      }
+    } finally {
       if (abortTimer) clearTimeout(abortTimer);
       _syncEnCurso = false;
     }

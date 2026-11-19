@@ -10,25 +10,33 @@ from typing import Dict, List, Optional
 from . import config
 
 
-def _cargar_ip_lg_inicial() -> str:
+def _cargar_ip_config(ruta: str, fallback: str) -> str:
     try:
-        if os.path.exists(config.LG_CONFIG_PATH):
-            with open(config.LG_CONFIG_PATH, "r", encoding="utf-8") as f:
+        if os.path.exists(ruta):
+            with open(ruta, "r", encoding="utf-8") as f:
                 ip = json.load(f).get("ip")
                 if ip:
                     return ip
     except Exception:
         pass
-    return config.IP_LG
+    return fallback
 
 
-_ip_lg_actual: str = _cargar_ip_lg_inicial()
-_ip_xiaomi_actual: str = config.IP_XIAOMI
-_ts_lg_ok: float = 0.0
-_ts_xm_ok: float = 0.0
-_ts_scan_lg: float = 0.0
-_ts_scan_xm: float = 0.0
 _lock = threading.Lock()
+_estado: Dict[str, Dict] = {
+    "lg": {
+        "ip": _cargar_ip_config(config.LG_CONFIG_PATH, config.IP_LG),
+        "ts_ok": 0.0,
+        "ts_scan": 0.0,
+        "puerto": 3000,
+    },
+    "xiaomi": {
+        "ip": _cargar_ip_config(config.XIAOMI_CONFIG_PATH, config.IP_XIAOMI),
+        "ts_ok": 0.0,
+        "ts_scan": 0.0,
+        "puerto": 5555,
+    },
+}
 
 
 def _normalizar_mac(mac_str: str) -> str:
@@ -59,10 +67,9 @@ def obtener_ips_arp_por_mac(mac_objetivo: str) -> List[str]:
     mac_norm = _normalizar_mac(mac_objetivo)
     ips: List[str] = []
 
-    # 1. En Linux (/proc/net/arp)
     if os.path.exists("/proc/net/arp"):
         try:
-            with open("/proc/net/arp", "r") as f:
+            with open("/proc/net/arp", "r", encoding="utf-8") as f:
                 for line in f:
                     parts = line.split()
                     if len(parts) >= 4 and _normalizar_mac(parts[3]) == mac_norm:
@@ -72,141 +79,138 @@ def obtener_ips_arp_por_mac(mac_objetivo: str) -> List[str]:
         except Exception:
             pass
 
-    # 2. En macOS / BSD (comando arp -an, que trunca ceros ej: 74:e6:b8:26:2:e)
     try:
-        salida = subprocess.check_output(["arp", "-an"], text=True, stderr=subprocess.DEVNULL)
+        salida = subprocess.check_output(["arp", "-an"], text=True, stderr=subprocess.DEVNULL, timeout=2.0)
         for linea in salida.splitlines():
             partes = linea.split()
-            if len(partes) >= 4:
-                mac_candidata = _normalizar_mac(partes[3])
-                if mac_candidata == mac_norm:
-                    ip_raw = partes[1].strip("()")
-                    ips.append(ip_raw)
+            if len(partes) >= 4 and _normalizar_mac(partes[3]) == mac_norm:
+                ips.append(partes[1].strip("()"))
     except Exception:
         pass
 
     return ips
 
 
+def _ip_de_subred_base(ip_referencia: str) -> str:
+    partes = (ip_referencia or "").split(".")
+    if len(partes) == 4 and all(p.isdigit() for p in partes):
+        return ".".join(partes[:3]) + "."
+    return "192.168.1."
+
+
 def escanear_subred(puerto: int, subred_base: str = "192.168.1.", timeout: float = 0.15) -> List[str]:
     """Escanea la subred completa /24 en paralelo buscando un puerto específico."""
     ips_a_probar = [f"{subred_base}{i}" for i in range(1, 255)]
-    abiertas: List[str] = []
-
-    def _probar(ip: str) -> Optional[str]:
-        if puerto_abierto(ip, puerto, timeout=timeout):
-            return ip
-        return None
-
     with ThreadPoolExecutor(max_workers=64) as pool:
-        for resultado in pool.map(_probar, ips_a_probar):
-            if resultado:
-                abiertas.append(resultado)
-
-    return abiertas
+        resultados = pool.map(lambda ip: ip if puerto_abierto(ip, puerto, timeout=timeout) else None, ips_a_probar)
+        return [ip for ip in resultados if ip]
 
 
-def _scan_bg_lg():
-    subred_ips = escanear_subred(3000)
-    if subred_ips:
+def _elegir_ip_por_mac(candidatas: List[str], mac_objetivo: str) -> Optional[str]:
+    """Filtra las IPs con puerto abierto verificando que su MAC ARP coincida con la TV."""
+    if not candidatas:
+        return None
+    ips_mac = set(obtener_ips_arp_por_mac(mac_objetivo))
+    for ip in candidatas:
+        if ip in ips_mac:
+            return ip
+    if len(candidatas) == 1 and not ips_mac:
+        return candidatas[0]
+    return None
+
+
+def _guardar_ip_json(ruta: str, nueva_ip: str):
+    try:
+        parent = os.path.dirname(ruta)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        datos = {}
+        if os.path.exists(ruta):
+            with open(ruta, "r", encoding="utf-8") as f:
+                datos = json.load(f)
+        datos["ip"] = nueva_ip
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump(datos, f, indent=2)
+    except Exception:
+        pass
+
+
+def _spec_dispositivo(nombre: str):
+    if nombre == "lg":
+        return config.MAC_LG, config.LG_CONFIG_PATH, "LG TV", "IP_LG"
+    return config.MAC_XIAOMI, config.XIAOMI_CONFIG_PATH, "Xiaomi TV", "IP_XIAOMI"
+
+
+def _actualizar_ip(nombre: str, nueva_ip: str):
+    _, ruta, etiqueta, attr = _spec_dispositivo(nombre)
+    ant = _estado[nombre]["ip"]
+    if ant != nueva_ip:
+        print(f"📡 [DISCOVERY] {etiqueta} detectada en nueva IP: {nueva_ip} (anterior: {ant})")
+        _estado[nombre]["ip"] = nueva_ip
+        setattr(config, attr, nueva_ip)
+        _guardar_ip_json(ruta, nueva_ip)
+
+
+def _scan_bg(nombre: str):
+    mac, _, _, _ = _spec_dispositivo(nombre)
+    with _lock:
+        puerto = _estado[nombre]["puerto"]
+        base = _ip_de_subred_base(_estado[nombre]["ip"])
+    elegida = _elegir_ip_por_mac(escanear_subred(puerto, subred_base=base), mac)
+    if elegida:
         with _lock:
-            _actualizar_ip_lg(subred_ips[0])
+            _actualizar_ip(nombre, elegida)
+            _estado[nombre]["ts_ok"] = time.time()
 
 
-def _scan_bg_xm():
-    subred_ips = escanear_subred(5555)
-    if subred_ips:
+def _resolver_ip(nombre: str, forzar: bool = False) -> str:
+    mac, _, _, _ = _spec_dispositivo(nombre)
+    ahora = time.time()
+    with _lock:
+        st = _estado[nombre]
+        ip_actual = st["ip"]
+        puerto = st["puerto"]
+        if not forzar and (ahora - st["ts_ok"] < 20.0):
+            return ip_actual
+
+    if not forzar and puerto_abierto(ip_actual, puerto, timeout=0.15):
         with _lock:
-            _actualizar_ip_xiaomi(subred_ips[0])
+            _estado[nombre]["ts_ok"] = time.time()
+        return ip_actual
+
+    for ip in obtener_ips_arp_por_mac(mac):
+        if puerto_abierto(ip, puerto, timeout=0.15):
+            with _lock:
+                _actualizar_ip(nombre, ip)
+                _estado[nombre]["ts_ok"] = time.time()
+            return ip
+
+    if forzar:
+        elegida = _elegir_ip_por_mac(
+            escanear_subred(puerto, subred_base=_ip_de_subred_base(ip_actual)), mac
+        )
+        if elegida:
+            with _lock:
+                _actualizar_ip(nombre, elegida)
+                _estado[nombre]["ts_ok"] = time.time()
+            return elegida
+    else:
+        lanzar = False
+        with _lock:
+            if ahora - _estado[nombre]["ts_scan"] > 60.0:
+                _estado[nombre]["ts_scan"] = ahora
+                lanzar = True
+        if lanzar:
+            threading.Thread(target=_scan_bg, args=(nombre,), daemon=True).start()
+
+    return ip_actual
 
 
 def resolver_ip_lg(forzar: bool = False) -> str:
-    """Resuelve la IP viva de la televisión LG 65\" sin bloquear el servidor."""
-    global _ts_lg_ok, _ts_scan_lg
-    ahora = time.time()
-    with _lock:
-        if not forzar and (ahora - _ts_lg_ok < 20.0):
-            return _ip_lg_actual
-
-        if not forzar and puerto_abierto(_ip_lg_actual, 3000, timeout=0.15):
-            _ts_lg_ok = ahora
-            return _ip_lg_actual
-
-        ips_arp = obtener_ips_arp_por_mac(config.MAC_LG)
-        for ip in ips_arp:
-            if puerto_abierto(ip, 3000, timeout=0.15):
-                _actualizar_ip_lg(ip)
-                _ts_lg_ok = ahora
-                return ip
-
-        if forzar:
-            subred_ips = escanear_subred(3000)
-            if subred_ips:
-                _actualizar_ip_lg(subred_ips[0])
-                _ts_lg_ok = ahora
-                return subred_ips[0]
-        elif ahora - _ts_scan_lg > 60.0:
-            _ts_scan_lg = ahora
-            threading.Thread(target=_scan_bg_lg, daemon=True).start()
-
-        return _ip_lg_actual
+    """Resuelve la IP viva de la televisión LG 65\" sin bloquear otros hilos."""
+    return _resolver_ip("lg", forzar=forzar)
 
 
 def resolver_ip_xiaomi(forzar: bool = False) -> str:
-    """Resuelve la IP viva de la televisión Xiaomi sin bloquear el servidor."""
-    global _ts_xm_ok, _ts_scan_xm
-    ahora = time.time()
-    with _lock:
-        if not forzar and (ahora - _ts_xm_ok < 20.0):
-            return _ip_xiaomi_actual
-
-        if not forzar and puerto_abierto(_ip_xiaomi_actual, 5555, timeout=0.15):
-            _ts_xm_ok = ahora
-            return _ip_xiaomi_actual
-
-        ips_arp = obtener_ips_arp_por_mac(config.MAC_XIAOMI)
-        for ip in ips_arp:
-            if puerto_abierto(ip, 5555, timeout=0.15):
-                _actualizar_ip_xiaomi(ip)
-                _ts_xm_ok = ahora
-                return ip
-
-        if forzar:
-            subred_ips = escanear_subred(5555)
-            if subred_ips:
-                _actualizar_ip_xiaomi(subred_ips[0])
-                _ts_xm_ok = ahora
-                return subred_ips[0]
-        elif ahora - _ts_scan_xm > 60.0:
-            _ts_scan_xm = ahora
-            threading.Thread(target=_scan_bg_xm, daemon=True).start()
-
-        return _ip_xiaomi_actual
-
-
-def _actualizar_ip_lg(nueva_ip: str):
-    """Actualiza la IP de la LG en memoria y en ~/.config/lg_tv/config.json."""
-    global _ip_lg_actual
-    if _ip_lg_actual != nueva_ip:
-        print(f"📡 [DISCOVERY] LG TV detectada en nueva IP: {nueva_ip} (anterior: {_ip_lg_actual})")
-        _ip_lg_actual = nueva_ip
-        config.IP_LG = nueva_ip
-        try:
-            ruta = config.LG_CONFIG_PATH
-            if os.path.exists(ruta):
-                with open(ruta, "r", encoding="utf-8") as f:
-                    datos = json.load(f)
-                datos["ip"] = nueva_ip
-                with open(ruta, "w", encoding="utf-8") as f:
-                    json.dump(datos, f, indent=2)
-        except Exception:
-            pass
-
-
-def _actualizar_ip_xiaomi(nueva_ip: str):
-    """Actualiza la IP de Xiaomi en memoria."""
-    global _ip_xiaomi_actual
-    if _ip_xiaomi_actual != nueva_ip:
-        print(f"📡 [DISCOVERY] Xiaomi TV detectada en nueva IP: {nueva_ip} (anterior: {_ip_xiaomi_actual})")
-        _ip_xiaomi_actual = nueva_ip
-        config.IP_XIAOMI = nueva_ip
+    """Resuelve la IP viva de la televisión Xiaomi sin bloquear otros hilos."""
+    return _resolver_ip("xiaomi", forzar=forzar)

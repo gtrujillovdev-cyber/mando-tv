@@ -81,19 +81,20 @@ ATAJOS = [
 ]
 
 # Atajos dinámicos con Ask for Input: (slug, nombre, query_base_sin_q, prompt)
-# El parámetro &q= se añade al final; Siri pregunta al usuario el contenido.
+# Nombre con "Pon en" para no colisionar con comandos nativos de búsqueda de Siri.
+# Uso: "Oye Siri, pon en Netflix en el salón" → Siri pregunta "¿Qué pongo en Netflix?"
 ATAJOS_BUSQUEDA = [
     # Salón (LG 65")
-    ("busca-salon-yt",    "Busca en YouTube en el salón",    "action=reproducir&platform=youtube&target=salon&q=",    "¿Qué busco en YouTube?"),
-    ("busca-salon-nf",    "Busca en Netflix en el salón",    "action=reproducir&platform=netflix&target=salon&q=",    "¿Qué busco en Netflix?"),
-    ("busca-salon-prime", "Busca en Prime Video en el salón","action=reproducir&platform=prime&target=salon&q=",      "¿Qué busco en Prime Video?"),
-    ("busca-salon-disney","Busca en Disney en el salón",     "action=reproducir&platform=disney&target=salon&q=",    "¿Qué busco en Disney+?"),
-    ("busca-salon-max",   "Busca en Max en el salón",        "action=reproducir&platform=max&target=salon&q=",       "¿Qué busco en Max?"),
+    ("pon-salon-yt",     "Pon en YouTube en el salón",     "action=reproducir&platform=youtube&target=salon&q=",  "¿Qué pongo en YouTube?"),
+    ("pon-salon-nf",     "Pon en Netflix en el salón",     "action=reproducir&platform=netflix&target=salon&q=",  "¿Qué pongo en Netflix?"),
+    ("pon-salon-prime",  "Pon en Prime Video en el salón", "action=reproducir&platform=prime&target=salon&q=",    "¿Qué pongo en Prime Video?"),
+    ("pon-salon-disney", "Pon en Disney en el salón",      "action=reproducir&platform=disney&target=salon&q=",   "¿Qué pongo en Disney?"),
+    ("pon-salon-max",    "Pon en Max en el salón",         "action=reproducir&platform=max&target=salon&q=",      "¿Qué pongo en Max?"),
     # Cuarto (Xiaomi)
-    ("busca-cuarto-yt",   "Busca en YouTube en el cuarto",   "action=reproducir&platform=youtube&target=cuarto&q=",  "¿Qué busco en YouTube?"),
-    ("busca-cuarto-nf",   "Busca en Netflix en el cuarto",   "action=reproducir&platform=netflix&target=cuarto&q=",  "¿Qué busco en Netflix?"),
-    ("busca-cuarto-prime","Busca en Prime Video en el cuarto","action=reproducir&platform=prime&target=cuarto&q=",   "¿Qué busco en Prime Video?"),
-    ("busca-cuarto-disney","Busca en Disney en el cuarto",   "action=reproducir&platform=disney&target=cuarto&q=",   "¿Qué busco en Disney+?"),
+    ("pon-cuarto-yt",    "Pon en YouTube en el cuarto",    "action=reproducir&platform=youtube&target=cuarto&q=", "¿Qué pongo en YouTube?"),
+    ("pon-cuarto-nf",    "Pon en Netflix en el cuarto",    "action=reproducir&platform=netflix&target=cuarto&q=", "¿Qué pongo en Netflix?"),
+    ("pon-cuarto-prime", "Pon en Prime Video en el cuarto","action=reproducir&platform=prime&target=cuarto&q=",   "¿Qué pongo en Prime Video?"),
+    ("pon-cuarto-disney","Pon en Disney en el cuarto",     "action=reproducir&platform=disney&target=cuarto&q=",  "¿Qué pongo en Disney?"),
 ]
 
 

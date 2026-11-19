@@ -674,7 +674,7 @@
       <span class="text-sm">📢</span>
       <span id="lblAudioOut" class="font-mono tracking-tight">SHARP ARC</span>
     </button>
-    <button onclick="enviarAccion('solo_audio')" title="Solo Audio (apaga pantalla dejando sonido)" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-amber-600 dark:text-amber-300 font-bold text-[8.5px] border-amber-500/40">
+    <button id="btnSoloAudio" onclick="enviarAccion('solo_audio')" title="Solo Audio (apaga pantalla dejando sonido)" class="btn-retro h-10 rounded-xl flex flex-col items-center justify-center text-amber-600 dark:text-amber-300 font-bold text-[8.5px] border-amber-500/40">
       <span class="text-sm">📻</span>
       <span class="font-mono">SIN PANT.</span>
     </button>
@@ -924,6 +924,15 @@
       btnTube.innerHTML = (target === 'lg') ? '▶️ <span>YouTube</span>' : '📺 <span id="lblTube">SmartTube</span>';
     }
 
+    const soloLg = (target !== 'xiaomi');
+    ['btnAudioSharp', 'btnSoloAudio'].forEach(id => {
+      const b = document.getElementById(id);
+      if (!b) return;
+      b.classList.toggle('opacity-35', !soloLg);
+      b.classList.toggle('pointer-events-none', !soloLg);
+      b.disabled = !soloLg;
+    });
+
     // Actualizar inmediatamente el botón Power según el estado en memoria de la tele seleccionada
     const stActual = (target === 'lg') ? _estadoLgCache : (target === 'xiaomi' ? _estadoXiaomiCache : ((_estadoLgCache === 'on' || _estadoXiaomiCache === 'on') ? 'on' : (_estadoLgCache === 'booting' || _estadoXiaomiCache === 'booting' ? 'booting' : 'standby')));
     actualizarBotonPower(stActual);
@@ -1018,7 +1027,8 @@
       const vLbl = document.getElementById('volVal');
       const lcdVol = document.getElementById('lcdVol');
       if (sVol) {
-        const delta = (cmd === 'vol_up') ? 1 : -1;
+        const paso = (dispositivoActual === 'xiaomi') ? 7 : 1;
+        const delta = (cmd === 'vol_up') ? paso : -paso;
         const nuevo = Math.max(0, Math.min(100, (parseInt(sVol.value, 10) || 0) + delta));
         sVol.value = nuevo;
         if (vLbl) vLbl.textContent = nuevo + '%';

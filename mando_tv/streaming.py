@@ -3,6 +3,7 @@ import shlex
 import threading
 import time
 import urllib.parse
+from typing import Optional, Tuple
 from . import discovery, lg, xiaomi
 from .lg import encender_lg
 from .xiaomi import encender_xiaomi
@@ -88,62 +89,91 @@ APPS_XIAOMI = {
     "mitele": "es.mediaset.mitele/.ui.MainActivity",
 }
 
+PLATAFORMAS_TV = {"", "movistar", "tdt", "tv", "tele", "canal", "television"}
+_DIALES_VALIDOS = set(DIALES_MOVISTAR.values())
 
-def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str = "xiaomi") -> str:
-    """Lanza apps y canales tanto en Xiaomi TV como en LG 65\". Todos los canales se dirigen siempre a Movistar Plus+."""
-    q_clean = query.strip()
-    q_enc = urllib.parse.quote_plus(q_clean) if q_clean else ""
 
+def resolver_canal_o_plataforma(query: str, plataforma: str = "smarttube") -> Tuple[bool, Optional[str], str, str]:
+    """Resuelve si la petición es canal de TV en Movistar+ sin secuestrar búsquedas en otras apps."""
+    q_clean = (query or "").strip()
     q_lower = q_clean.lower()
-    # Limpieza de prefijos comunes de voz en español
-    for pref in ["el canal ", "canal ", "dial ", "el dial ", "pon el canal ", "pon canal "]:
+    for pref in ("el canal ", "canal ", "dial ", "el dial ", "pon el canal ", "pon canal "):
         if q_lower.startswith(pref):
             q_lower = q_lower[len(pref):].strip()
             break
 
-    # Detección de canal de televisión
-    dial = DIALES_MOVISTAR.get(q_lower, None)
-    if not dial and q_lower.isdigit():
+    plat_lower = (plataforma or "").strip().lower()
+    es_tv_explicita = plat_lower in PLATAFORMAS_TV
+    dial = DIALES_MOVISTAR.get(q_lower)
+    if not dial and q_lower.isdigit() and q_lower in _DIALES_VALIDOS and es_tv_explicita:
         dial = q_lower
 
-    # REGLA OBLIGATORIA: Todo canal de televisión se reproduce siempre a través de Movistar Plus+
-    es_canal_tv = (dial is not None) or (plataforma.lower() in ["movistar", "tdt", "tv", "tele", "canal", "television"])
-    if es_canal_tv:
-        plataforma = "movistar"
-        if not dial and q_clean in DIALES_MOVISTAR:
-            dial = DIALES_MOVISTAR[q_clean]
+    if es_tv_explicita:
+        return True, dial, "movistar", q_clean
 
+    # Solo redirigir a Movistar si la app pedida es movistar/tv o la búsqueda empezó explícitamente con prefijo de canal
+    if dial and (q_clean.lower() != q_lower):
+        return True, dial, "movistar", q_clean
+
+    return False, None, plat_lower or "smarttube", q_clean
+
+
+def _cmd_lanzar_xiaomi(plataforma: str, q_clean: str) -> str:
+    comp = APPS_XIAOMI.get(plataforma)
+    if not comp:
+        return f"monkey -p {shlex.quote(plataforma)} 1"
+
+    comp_norm = comp if "/" in comp else f"{comp}/.MainActivity"
+    if q_clean:
+        q_enc = urllib.parse.quote_plus(q_clean)
+        deep_links = {
+            "smarttube": f"https://www.youtube.com/results?search_query={q_enc}",
+            "youtube": f"https://www.youtube.com/results?search_query={q_enc}",
+            "netflix": f"https://www.netflix.com/search?q={q_enc}",
+            "spotify": f"spotify:search:{q_enc}",
+            "prime": f"https://app.primevideo.com/search?phrase={q_enc}",
+            "amazon": f"https://app.primevideo.com/search?phrase={q_enc}",
+            "disney": f"https://www.disneyplus.com/search/{q_enc}",
+        }
+        uri = deep_links.get(plataforma)
+        if uri:
+            return f"am start -a android.intent.action.VIEW -d {shlex.quote(uri)} -n {shlex.quote(comp_norm)}"
+    return f"am start -n {shlex.quote(comp_norm)}"
+
+
+def _secuencia_movistar_xiaomi(dial: Optional[str]):
+    """Secuencia asíncrona no bloqueante para perfil Hogar y sintonización de dial en Xiaomi."""
+    xiaomi.ejecutar_adb_xiaomi("am start -n com.movistarplus.androidtv/.MainActivity")
+    time.sleep(2.8)
+    xiaomi.ejecutar_adb_xiaomi("input keyevent 23")
+    if dial and dial.isdigit():
+        time.sleep(1.8)
+        xiaomi.ejecutar_adb_xiaomi("input keyevent 4")
+        time.sleep(1.2)
+        for d in dial:
+            xiaomi.ejecutar_adb_xiaomi(f"input keyevent {7 + int(d)}")
+            time.sleep(0.3)
+
+
+def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str = "xiaomi") -> str:
+    """Lanza apps y canales tanto en Xiaomi TV como en LG 65\". Todos los canales se dirigen siempre a Movistar Plus+."""
+    es_canal_tv, dial, plataforma, q_clean = resolver_canal_o_plataforma(query, plataforma)
+    q_enc = urllib.parse.quote_plus(q_clean) if q_clean else ""
     nombre_plat = NOMBRES_PLATAFORMAS.get(plataforma, plataforma.capitalize())
 
     # 1. XIAOMI TV (Android TV)
     if target in ["xiaomi", "ambas"]:
         ip_xm = discovery.resolver_ip_xiaomi()
-        if not discovery.puerto_abierto(ip_xm, 5555, timeout=0.25):
+        xm_st = xiaomi.estado_y_info_xiaomi()
+        if not discovery.puerto_abierto(ip_xm, 5555, timeout=0.25) or xm_st.get("state") != "on":
             encender_xiaomi()
         else:
             xiaomi.conectar_adb_xiaomi()
 
         if plataforma == "movistar":
-            cmds = [
-                "am start -n com.movistarplus.androidtv/.MainActivity",
-                "sleep 2.5",
-                "input keyevent 66",  # ENTER para seleccionar perfil Hogar
-            ]
-            if dial:
-                cmds.append("sleep 1.5")
-                for d in dial:
-                    cmds.append(f"input keyevent {7 + int(d)}")
-                    cmds.append("sleep 0.15")
-                cmds.append("input keyevent 66")  # Confirmar dial
-            xiaomi.ejecutar_adb_xiaomi(" && ".join(cmds), timeout=10.0)
-        elif plataforma in APPS_XIAOMI:
-            comp = APPS_XIAOMI[plataforma]
-            if "/" in comp:
-                xiaomi.ejecutar_adb_xiaomi(f"am start -n {comp}")
-            else:
-                xiaomi.ejecutar_adb_xiaomi(f"am start -n {comp}/.MainActivity")
+            threading.Thread(target=_secuencia_movistar_xiaomi, args=(dial,), daemon=True).start()
         else:
-            xiaomi.ejecutar_adb_xiaomi(f"monkey -p {plataforma} 1")
+            xiaomi.ejecutar_adb_xiaomi(_cmd_lanzar_xiaomi(plataforma, q_clean), timeout=4.0)
 
     # 2. LG 65" (webOS)
     if target in ["lg", "ambas"]:
@@ -166,30 +196,25 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
 
-        # Manejo de Movistar Plus+: entrar en perfil Hogar y sintonizar dial
         if plataforma == "movistar":
-            def _secuencia_movistar_lg(digitos: str = None):
-                # 1. Esperar a que Movistar abra y cargue la pantalla de perfiles
+            def _secuencia_movistar_lg(digitos: Optional[str] = None):
                 time.sleep(2.5)
-                # 2. Forzar renovación del socket de puntero: webOS lo invalida al cambiar de app
-                #    sin avisar; si no se renueva, todas las pulsaciones se pierden en silencio.
                 lg.run_lg("reset_ptr", {})
-                # 3. Seleccionar perfil 'Hogar' (ENTER)
                 lg.run_lg("tecla", {"tecla": "ENTER"})
-
-                # 4. Si se pidió un canal concreto, esperar a que cargue el entorno Hogar y marcar dial
                 if digitos:
-                    time.sleep(1.5)
+                    time.sleep(2.0)
+                    lg.run_lg("reset_ptr", {})
+                    lg.run_lg("tecla", {"tecla": "BACK"})
+                    time.sleep(1.0)
                     for d in digitos:
-                        lg.run_lg("tecla", {"tecla": d})
-                        time.sleep(0.15)
-                    time.sleep(0.2)
-                    lg.run_lg("tecla", {"tecla": "ENTER"})
+                        if d.isdigit():
+                            lg.run_lg("tecla", {"tecla": d})
+                            time.sleep(0.3)
 
             threading.Thread(target=_secuencia_movistar_lg, args=(dial,), daemon=True).start()
 
-    if dial:
-        return f"Poniendo {q_clean} en Movistar Plus"
+    if dial or es_canal_tv:
+        return f"Poniendo {q_clean or 'Movistar Plus'} en Movistar Plus"
     elif q_clean:
         return f"Buscando '{q_clean}' en {nombre_plat}"
     else:

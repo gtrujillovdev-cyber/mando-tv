@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -39,8 +40,39 @@ def esperar_lg(timeout: float = 45.0) -> bool:
     return False
 
 
-def encender_lg() -> bool:
-    """Despierta la televisión LG 65\" webOS mediante Wake-on-LAN."""
+def redirigir_si_tdt(destino: str = "com.telefonica.app.nux", max_espera: float = 20.0) -> bool:
+    """
+    Comprueba si la LG está en TDT (com.webos.app.livetv) o sin app y la redirige
+    automáticamente a Movistar Plus ('com.telefonica.app.nux') o al Home ('home').
+    Evita que la tele quede atrapada en los canales de TDT al encender.
+    """
+    fin = time.time() + max_espera
+    while time.time() < fin:
+        ip = discovery.resolver_ip_lg()
+        if puerto_abierto(ip, 3000):
+            break
+        time.sleep(0.5)
+    else:
+        return False
+
+    time.sleep(1.0)
+    app_actual = run_lg("status")
+    # Apps de TDT / broadcast habituales en LG webOS
+    apps_tdt = {"com.webos.app.livetv", "com.webos.app.tv", "", "None", "Desconocida"}
+    if app_actual in apps_tdt:
+        print(f"{Color.CYAN}[*] LG 65\": Detectado arranque en TDT ({app_actual}). Redirigiendo automáticamente a {destino}...{Color.END}")
+        if destino == "home":
+            ok = run_lg("tecla", {"tecla": "HOME"})
+        else:
+            ok = run_lg("app", {"id": destino})
+        if ok:
+            print(f"{Color.GREEN}[✓] LG 65\": Redirección completada con éxito (fuera de TDT).{Color.END}")
+        return ok
+    return True
+
+
+def encender_lg(auto_redirect_tdt: bool = True) -> bool:
+    """Despierta la televisión LG 65\" webOS mediante Wake-on-LAN y desvía la TDT si arranca en ella."""
     global _wol_ts
     _wol_ts = time.time()
     ip = discovery.resolver_ip_lg()
@@ -48,6 +80,13 @@ def encender_lg() -> bool:
     ok = enviar_wol(MAC_LG)
     if ok:
         print(f"{Color.GREEN}[✓] Señal WoL enviada con éxito a LG 65\".{Color.END}")
+        if auto_redirect_tdt:
+            def _async_guard():
+                try:
+                    redirigir_si_tdt()
+                except Exception as ex:
+                    print(f"{Color.YELLOW}[!] Error en auto-redirección anti-TDT: {ex}{Color.END}")
+            threading.Thread(target=_async_guard, name="lg-anti-tdt-guard", daemon=True).start()
     return ok
 
 
@@ -197,7 +236,7 @@ def run_lg(accion: str, payload: Optional[Dict] = None) -> bool:
     try:
         return fut.result(timeout=8.0)
     except Exception as e:
-        print(f"{Color.YELLOW}[!] LG 65\" ({IP_LG}): {accion} falló: {type(e).__name__} {e}{Color.END}")
+        print(f"{Color.YELLOW}[!] LG 65\" ({discovery.resolver_ip_lg()}): {accion} falló: {type(e).__name__} {e}{Color.END}")
         return False
 
 
@@ -266,11 +305,13 @@ async def _ejecutar(accion: str, p: Dict):
         params = p.get("params", {})
         r = await s.req("ssap://system.launcher/open", {"id": app_id, "params": params})
         ok = r.get("payload", {}).get("returnValue", False)
-        if not ok and app_id == "com.movistar.es":
-            r = await s.req("ssap://system.launcher/open", {"id": "movistarplus", "params": params})
-            ok = r.get("payload", {}).get("returnValue", False)
-            if not ok:
-                r = await s.req("ssap://system.launcher/open", {"id": "com.telefonica.movistarplus", "params": params})
+        if not ok and app_id in ("com.telefonica.app.nux", "com.movistar.es"):
+            for alt_id in ("movistarplus", "com.telefonica.movistarplus", "com.movistar.es"):
+                if alt_id == app_id:
+                    continue
+                r = await s.req("ssap://system.launcher/open", {"id": alt_id, "params": params})
+                if r.get("payload", {}).get("returnValue", False):
+                    break
         elif not ok and app_id == "dazn":
             r = await s.req("ssap://system.launcher/open", {"id": "com.dazn.app", "params": params})
         return r.get("payload", {}).get("returnValue", True)
@@ -346,7 +387,7 @@ async def enviar_comando_lg(accion: str, payload_extra: Optional[Dict] = None) -
     try:
         return await asyncio.wrap_future(fut)
     except Exception as e:
-        print(f"{Color.YELLOW}[!] LG 65\" ({IP_LG}): {accion} falló: {type(e).__name__} {e}{Color.END}")
+        print(f"{Color.YELLOW}[!] LG 65\" ({discovery.resolver_ip_lg()}): {accion} falló: {type(e).__name__} {e}{Color.END}")
         return False
 
 
@@ -361,7 +402,7 @@ def programar_temporizador_lg(minutos: float = 90.0):
     segundos = int(minutos * 60)
     
     cmd = (
-        f"nohup bash -c 'sleep {segundos} && python3 -c \""
+        f"nohup bash -c 'sleep {segundos} && {sys.executable} -c \""
         f"import sys; sys.path.insert(0, \\\"{ROOT_DIR}\\\"); "
         f"from mando_tv.lg import apagar_lg; apagar_lg()\"' >/dev/null 2>&1 & echo $!"
     )
@@ -383,7 +424,8 @@ def cancelar_temporizador_lg(silencioso: bool = False):
                 subprocess.run(f"pkill -P {pid} 2>/dev/null; kill -9 {pid} 2>/dev/null", shell=True)
             os.remove(TIMER_FILE_LG)
             if not silencioso:
-                run_lg("toast", {"mensaje": "⏱️ Temporizador de apagado LG: CANCELADO"})
+                if estado_lg() == "on":
+                    run_lg("toast", {"mensaje": "⏱️ Temporizador de apagado LG: CANCELADO"})
                 print(f"{Color.GREEN}[✓] LG 65\": Temporizador de apagado cancelado.{Color.END}")
         except Exception:
             pass
@@ -392,7 +434,7 @@ def cancelar_temporizador_lg(silencioso: bool = False):
 
 
 def apagar_lg():
-    print(f"{Color.CYAN}[*] Apagando LG 65\" ({IP_LG})...{Color.END}")
+    print(f"{Color.CYAN}[*] Apagando LG 65\" ({discovery.resolver_ip_lg()})...{Color.END}")
     cancelar_temporizador_lg(silencioso=True)
     run_lg("apagar")
 

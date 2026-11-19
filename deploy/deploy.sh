@@ -57,7 +57,16 @@ PY="$(command -v python3)"
 "$PY" -c "import websockets" 2>/dev/null || "$PY" -m pip install --user websockets
 command -v adb >/dev/null || brew install android-platform-tools
 P=~/Library/LaunchAgents/com.gtrujillo.mandotv.plist
-cat > "$P" <<PL
+# Si existe watchdog.sh supervisado por cron, evitar colisión de puerto 8899 con LaunchAgent
+if [ -x "$HOME/mando-tv/watchdog.sh" ] && crontab -l 2>/dev/null | grep -q "mando-tv/watchdog.sh"; then
+  launchctl bootout "gui/$(id -u)/com.gtrujillo.mandotv" 2>/dev/null || true
+  rm -f "$P"
+  pkill -9 -f "[m]ando_tv" >/dev/null 2>&1 || true
+  sleep 1
+  "$HOME/mando-tv/watchdog.sh"
+  echo "✅ Reiniciado vía watchdog.sh (cron 24/7, sin conflicto LaunchAgent)."
+else
+  cat > "$P" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -70,9 +79,10 @@ cat > "$P" <<PL
 <key>StandardErrorPath</key><string>/tmp/mando_tv_err.log</string>
 </dict></plist>
 PL
-launchctl bootout gui/$(id -u)/com.gtrujillo.mandotv 2>/dev/null || true
-launchctl bootstrap gui/$(id -u) "$P"
-echo "✅ LaunchAgent cargado. Si ves 'No route to host' en /tmp/mando_tv_err.log: Ajustes > Privacidad > Red local."
+  launchctl bootout "gui/$(id -u)/com.gtrujillo.mandotv" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$P"
+  echo "✅ LaunchAgent cargado. Si ves 'No route to host' en /tmp/mando_tv_err.log: Ajustes > Privacidad > Red local."
+fi
 EOF
 fi
 

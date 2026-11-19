@@ -23,7 +23,7 @@ from .xiaomi import encender_xiaomi
 _cache_status: bytes = b""
 _cache_status_ts: float = 0.0
 _status_lock = threading.Lock()
-_status_pool = ThreadPoolExecutor(max_workers=2)
+_status_pool = ThreadPoolExecutor(max_workers=6)
 
 
 def _leer_web(nombre: str) -> bytes:
@@ -47,11 +47,10 @@ def _consultar_estado_lg() -> dict:
 
 def _consultar_estado_xiaomi() -> dict:
     xm_ip = discovery.resolver_ip_xiaomi()
-    xm_on = discovery.puerto_abierto(xm_ip, 5555, timeout=0.2)
-    xm_info = xiaomi.obtener_info_xiaomi() if xm_on else {"volume": 0, "backlight": 0}
+    xm_info = xiaomi.estado_y_info_xiaomi()
     return {
-        "xiaomi_online": xm_on,
-        "xiaomi_state": "on" if xm_on else "standby",
+        "xiaomi_online": xm_info.get("online", False),
+        "xiaomi_state": xm_info.get("state", "standby"),
         "xiaomi_ip": xm_ip,
         "xiaomi_vol": xm_info.get("volume", 0),
         "xiaomi_backlight": xm_info.get("backlight", 0),
@@ -113,8 +112,22 @@ class MandoHandler(BaseHTTPRequestHandler):
                     fut_lg = _status_pool.submit(_consultar_estado_lg)
                     fut_xm = _status_pool.submit(_consultar_estado_xiaomi)
                     data = {}
-                    data.update(fut_lg.result(timeout=3.0))
-                    data.update(fut_xm.result(timeout=3.0))
+                    try:
+                        data.update(fut_lg.result(timeout=2.0))
+                    except Exception:
+                        data.update({
+                            "lg_online": False, "lg_state": "standby",
+                            "lg_ip": discovery.resolver_ip_lg(),
+                            "lg_vol": 0, "lg_backlight": 0, "lg_audio": "tv_speaker",
+                        })
+                    try:
+                        data.update(fut_xm.result(timeout=2.0))
+                    except Exception:
+                        data.update({
+                            "xiaomi_online": False, "xiaomi_state": "standby",
+                            "xiaomi_ip": discovery.resolver_ip_xiaomi(),
+                            "xiaomi_vol": 0, "xiaomi_backlight": 0,
+                        })
                     data["timer_lg"] = timers.obtener_tiempo_restante_timer("lg")
                     data["timer_xiaomi"] = timers.obtener_tiempo_restante_timer("xiaomi")
                     data["server_ip"] = _ip_local()
@@ -130,6 +143,11 @@ class MandoHandler(BaseHTTPRequestHandler):
                 cmd = qs.get("cmd", [""])[0]
                 target = qs.get("target", ["xiaomi"])[0]
                 val = qs.get("val", ["0"])[0]
+
+                if target == "xiaomi" and cmd in ("solo_audio", "audio_sharp", "audio_tv"):
+                    payload = json.dumps({"ok": False, "mensaje": "Función exclusiva de LG"}).encode("utf-8")
+                    self._enviar_respuesta(payload, "application/json")
+                    return
 
                 # Respuesta HTTP instantánea (<1ms para feedback táctil en iPhone)
                 labels = {
@@ -267,6 +285,16 @@ class MandoHandler(BaseHTTPRequestHandler):
                     "ambas-off": "Apaga las teles",
                     "ambas-pausa": "Pausa la tele",
                     "ambas-status": "Estado de las teles",
+                    # Búsquedas por voz
+                    "pon-salon-yt": "Pon en YouTube en el salón",
+                    "pon-salon-nf": "Pon en Netflix en el salón",
+                    "pon-salon-prime": "Pon en Prime Video en el salón",
+                    "pon-salon-disney": "Pon en Disney en el salón",
+                    "pon-salon-max": "Pon en Max en el salón",
+                    "pon-cuarto-yt": "Pon en YouTube en el cuarto",
+                    "pon-cuarto-nf": "Pon en Netflix en el cuarto",
+                    "pon-cuarto-prime": "Pon en Prime Video en el cuarto",
+                    "pon-cuarto-disney": "Pon en Disney en el cuarto",
                 }
                 nombre_sc = nombres_sc.get(safe_sid, safe_sid)
                 fname_ascii = (nombre_sc.replace("ó", "o").replace("í", "i").replace("á", "a").replace("é", "e").replace("ú", "u")) + ".shortcut"
@@ -433,16 +461,8 @@ class MandoHandler(BaseHTTPRequestHandler):
             return "Audio cambiado a la barra de sonido Sharp."
 
         elif action in ["ver", "buscar", "poner", "reproducir", "canal"]:
-            from .streaming import DIALES_MOVISTAR
-            q_clean = q.strip().lower()
-            for pref in ["el canal ", "canal ", "dial ", "el dial ", "pon el canal ", "pon canal "]:
-                if q_clean.startswith(pref):
-                    q_clean = q_clean[len(pref):].strip()
-                    break
-
-            es_canal_tv = (q_clean in DIALES_MOVISTAR) or (q_clean.isdigit() and int(q_clean) in [int(v) for v in DIALES_MOVISTAR.values()]) or (platform.lower() in ["movistar", "tdt", "tv", "tele", "canal", "television"])
-            if es_canal_tv:
-                platform = "movistar"
+            from .streaming import resolver_canal_o_plataforma
+            es_canal_tv, _, platform, _ = resolver_canal_o_plataforma(q, platform)
 
             nombres = {
                 "smarttube": "SmartTube", "youtube": "YouTube", "netflix": "Netflix",
@@ -465,7 +485,7 @@ class MandoHandler(BaseHTTPRequestHandler):
 
         elif action == "status":
             lg_on = discovery.puerto_abierto(discovery.resolver_ip_lg(), 3000, timeout=0.15)
-            xm_on = discovery.puerto_abierto(discovery.resolver_ip_xiaomi(), 5555, timeout=0.15)
+            xm_on = xiaomi.estado_y_info_xiaomi().get("state") == "on"
             lg_str = "encendida" if lg_on else "en espera"
             xm_str = "encendida" if xm_on else "en espera"
             return f"Estado actual: la tele del salón está {lg_str} y la tele del cuarto está {xm_str}."
@@ -491,7 +511,13 @@ class MandoHandler(BaseHTTPRequestHandler):
             try: v = max(0, min(100, int(val)))
             except ValueError: v = 50
             if target in ["xiaomi", "ambas"]:
-                xiaomi.ejecutar_adb_xiaomi(f"settings put global picture_backlight {v}")
+                # Evitar poner picture_backlight a 0 desde slider (dejaría el panel en negro)
+                v_xm = max(5, v)
+                br_xm = max(12, round(v_xm * 255 / 100))
+                xiaomi.ejecutar_adb_xiaomi(
+                    f"settings put global picture_backlight {v_xm}; "
+                    f"settings put system screen_brightness {br_xm}"
+                )
             if target in ["lg", "ambas"]:
                 lg.run_lg("ajustes", {
                     "category": "picture", "settings": {"backlight": str(v)},
@@ -638,24 +664,52 @@ def _ip_local() -> str:
         return "localhost"
 
 
-def _adb_keepalive():
-    """Mantiene la conexión ADB con la Xiaomi viva en segundo plano."""
+def _background_monitor():
+    """
+    Monitor en segundo plano:
+    1. Mantiene viva la conexión ADB con la Xiaomi TV.
+    2. Detecta transiciones de standby a ON en la LG TV (incluso si se enciende
+       con el mando físico tradicional) y desvía la TDT a Movistar Plus / Home.
+    """
     try:
         lg.precalentar()
         xiaomi.conectar_adb_xiaomi()
     except Exception:
         pass
+
+    ultimo_estado_lg = lg.estado_lg()
+    contador_ciclos = 0
+
     while True:
-        time.sleep(60)
+        time.sleep(3)
+        contador_ciclos += 1
+
+        # ADB keepalive para Xiaomi cada ~60s (cada 20 ciclos de 3s)
+        if contador_ciclos % 20 == 0:
+            try:
+                xiaomi.conectar_adb_xiaomi()
+            except Exception:
+                pass
+
+        # Centinela Anti-TDT para LG
         try:
-            xiaomi.conectar_adb_xiaomi()
+            estado_actual = lg.estado_lg()
+            if ultimo_estado_lg in ("standby", "booting") and estado_actual == "on":
+                # La tele se acaba de encender (vía mando físico, Alexa o app)
+                threading.Thread(
+                    target=lg.redirigir_si_tdt,
+                    args=("com.telefonica.app.nux", 15.0),
+                    name="lg-anti-tdt-auto",
+                    daemon=True,
+                ).start()
+            ultimo_estado_lg = estado_actual
         except Exception:
             pass
 
 
 def iniciar_servidor():
     server = ThreadingHTTPServer(("0.0.0.0", PUERTO), MandoHandler)
-    threading.Thread(target=_adb_keepalive, daemon=True, name="adb-keepalive").start()
+    threading.Thread(target=_background_monitor, daemon=True, name="bg-monitor").start()
     print(f"\n{'='*70}")
     print(f" 🎛️  MANDO UNIVERSAL & HUB SIRI EN LÍNEA (iPhone 16 Calibrado)")
     print(f"{'='*70}")

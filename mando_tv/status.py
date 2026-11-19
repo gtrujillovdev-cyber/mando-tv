@@ -1,10 +1,9 @@
 """Diagnóstico de estado."""
 import os
-import socket
 import time
-from .config import Color, IP_LG, IP_XIAOMI, TIMER_FILE_LG
+from . import discovery, timers, xiaomi
+from .config import Color, TIMER_FILE_LG, TIMER_FILE_XIAOMI_META
 from .lg import run_lg
-from .xiaomi import ejecutar_adb_xiaomi
 
 
 def estado_sistema():
@@ -12,13 +11,10 @@ def estado_sistema():
     print(f"{Color.BOLD} 📊 ESTADO DEL SISTEMA MULTI-TV & CONTROL HOGAR{Color.END}")
     print(f"{Color.BOLD}======================================================================{Color.END}")
 
-    # LG 65"
-    s_lg = socket.socket()
-    s_lg.settimeout(0.5)
-    lg_online = (s_lg.connect_ex((IP_LG, 3000)) == 0)
-    s_lg.close()
+    ip_lg = discovery.resolver_ip_lg()
+    lg_online = discovery.puerto_abierto(ip_lg, 3000, timeout=0.5)
 
-    print(f"{Color.BOLD}📺 LG 65\" ({IP_LG}):{Color.END}")
+    print(f"{Color.BOLD}📺 LG 65\" ({ip_lg}):{Color.END}")
     if lg_online:
         app_activa = run_lg("status") or "Encendida"
         print(f"  • Estado: {Color.GREEN}🟢 ENCENDIDA / ONLINE{Color.END}")
@@ -26,45 +22,38 @@ def estado_sistema():
     else:
         print(f"  • Estado: {Color.YELLOW}⚪ EN REPOSO / APAGADA{Color.END}")
 
-    # Timer LG
     if os.path.exists(TIMER_FILE_LG):
         try:
-            with open(TIMER_FILE_LG, "r") as f:
+            with open(TIMER_FILE_LG, "r", encoding="utf-8") as f:
                 parts = f.read().strip().split(":")
-                if len(parts) >= 3:
-                    _, duracion, inicio = parts
-                    restante = max(0, int(duracion) - int(time.time() - int(inicio)))
-                    print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (~{restante // 60}m restantes para apagar){Color.END}")
-                else:
-                    print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (PID en ejecución){Color.END}")
+            if len(parts) >= 3:
+                _, duracion, inicio = parts
+                restante = max(0, int(duracion) - int(time.time() - int(inicio)))
+                print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (~{restante // 60}m restantes para apagar){Color.END}")
+            else:
+                print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (PID en ejecución){Color.END}")
         except Exception:
             print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO{Color.END}")
     else:
-        print(f"  • Temporizador: Inactivo")
+        print("  • Temporizador: Inactivo")
 
-    # Xiaomi TV
-    s_xm = socket.socket()
-    s_xm.settimeout(0.5)
-    xm_online = (s_xm.connect_ex((IP_XIAOMI, 5555)) == 0)
-    s_xm.close()
+    ip_xm = discovery.resolver_ip_xiaomi()
+    xm_adb_open = discovery.puerto_abierto(ip_xm, 5555, timeout=0.5)
 
-    print(f"\n{Color.BOLD}📺 Xiaomi TV ({IP_XIAOMI}):{Color.END}")
-    if xm_online:
-        wake = ejecutar_adb_xiaomi("dumpsys power | grep -i mWakefulness").stdout
-        is_awake = "Awake" in wake
-        estado_xm = f"{Color.GREEN}🟢 ENCENDIDA (Awake){Color.END}" if is_awake else f"{Color.YELLOW}⚪ EN REPOSO (Asleep){Color.END}"
+    print(f"\n{Color.BOLD}📺 Xiaomi TV ({ip_xm}):{Color.END}")
+    if xm_adb_open:
+        info = xiaomi.estado_y_info_xiaomi()
+        if info.get("state") == "on":
+            estado_xm = f"{Color.GREEN}🟢 ENCENDIDA (Awake | Brillo {info.get('backlight', 0)}%){Color.END}"
+        else:
+            estado_xm = f"{Color.YELLOW}⚪ EN REPOSO (Asleep / Pantalla off){Color.END}"
         print(f"  • Estado: {estado_xm}")
 
-        # Comprobar timer en Xiaomi
-        timer_pid = ejecutar_adb_xiaomi("cat /data/local/tmp/tv_sleep_timer.pid 2>/dev/null").stdout.strip()
-        if timer_pid:
-            proc_check = ejecutar_adb_xiaomi(f"ps -A | grep {timer_pid}").stdout.strip()
-            if proc_check:
-                print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (Nativo en Android kernel - PID {timer_pid}){Color.END}")
-            else:
-                print(f"  • Temporizador: Inactivo")
+        restante_xm = timers.obtener_tiempo_restante_timer("xiaomi")
+        if os.path.exists(TIMER_FILE_XIAOMI_META) and restante_xm > 0:
+            print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (~{restante_xm // 60}m restantes para apagar){Color.END}")
         else:
-            print(f"  • Temporizador: Inactivo")
+            print("  • Temporizador: Inactivo")
     else:
         print(f"  • Estado: {Color.YELLOW}⚪ DESCONECTADA / APAGADA{Color.END}")
 

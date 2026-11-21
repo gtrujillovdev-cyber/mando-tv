@@ -300,6 +300,9 @@ async def _ejecutar(accion: str, p: Dict):
         await _alerta_con_ajuste("🌙 Pantalla apagada (Solo Audio). Pulsa cualquier tecla para reactivar.",
                                  "picture", {"energySaving": "screen_off"})
         return True
+    if accion == "browser":
+        r = await s.req("ssap://system.launcher/open", {"target": p.get("url", p.get("target", ""))})
+        return r.get("payload", {}).get("returnValue", False)
     if accion == "app":
         app_id = p.get("id", "youtube.leanback.v4")
         params = p.get("params", {})

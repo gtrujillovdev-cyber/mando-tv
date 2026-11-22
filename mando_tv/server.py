@@ -232,33 +232,47 @@ class MandoHandler(BaseHTTPRequestHandler):
                     "application/json"
                 )
 
+                # El pipeline Docker+ffmpeg corre en el M4 (acestream_api.py :8891).
+                # ACESTREAM_API_HOST apunta al M4; por defecto 127.0.0.1 (dev local).
+                import urllib.request as _ur
+                ace_api = os.environ.get("ACESTREAM_API_HOST", "127.0.0.1")
+
                 def _run_ace():
-                    from . import acestream as _ace
-                    h = ace_hash
-                    if not h and slug:
-                        results = _ace.search_channels(slug)
-                        if not results:
-                            return
-                        h = results[0]["hash"]
-                    player_url = _ace.hls_start(h)
-                    if player_url:
-                        lg.run_lg("browser", {"url": player_url})
+                    param = f"hash={ace_hash}" if ace_hash else f"slug={urllib.parse.quote(slug)}"
+                    try:
+                        _ur.urlopen(f"http://{ace_api}:8891/play?{param}", timeout=5)
+                    except Exception as e:
+                        print(f"[acestream] Error llamando a acestream_api: {e}")
 
                 threading.Thread(target=_run_ace, daemon=True).start()
+
+            elif url.path == "/api/acestream/channels":
+                channels_file = os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    "canales_acestream.json"
+                )
+                try:
+                    with open(channels_file, encoding="utf-8") as f:
+                        data = json.load(f)
+                except Exception:
+                    data = [
+                        {"name": "MotoGP",      "slug": "motogp",      "icon": "🏍️"},
+                        {"name": "Eurosport 1",  "slug": "eurosport",   "icon": "🏃"},
+                        {"name": "Eurosport 2",  "slug": "eurosport-2", "icon": "⛷️"},
+                        {"name": "beIN Sports",  "slug": "bein-sports", "icon": "⚽"},
+                    ]
+                self._enviar_respuesta(json.dumps(data).encode(), "application/json")
 
             elif url.path == "/api/acestream/search":
                 qs = urllib.parse.parse_qs(url.query)
                 query = qs.get("q", [""])[0].strip()
                 if not query:
-                    self._enviar_respuesta(
-                        json.dumps([]).encode(), "application/json"
-                    )
+                    self._enviar_respuesta(json.dumps([]).encode(), "application/json")
                     return
+                # La búsqueda solo requiere HTTPS → se ejecuta localmente en mbp1
                 from . import acestream as _ace
                 results = _ace.search_channels(query)
-                self._enviar_respuesta(
-                    json.dumps(results).encode(), "application/json"
-                )
+                self._enviar_respuesta(json.dumps(results).encode(), "application/json")
 
             elif url.path == "/api/shortcut":
                 qs = urllib.parse.parse_qs(url.query)

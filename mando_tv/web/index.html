@@ -692,6 +692,30 @@
     </a>
   </div>
 
+  <!-- 8b. ACESTREAM — DIRECTO EN TV -->
+  <div class="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-3 flex-shrink-0" style="box-shadow:var(--card-shadow)">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-[10px] font-black tracking-widest opacity-50 font-mono">DIRECTO / ACESTREAM</span>
+      <button onclick="toggleAcestream()" id="btnAceToggle" class="text-[9px] font-mono font-bold opacity-60 active:opacity-100 px-2 py-0.5 rounded-lg border border-[var(--card-border)]">▼ VER</button>
+    </div>
+    <div id="aceSection" class="hidden space-y-2">
+      <!-- Favoritos dinámicos -->
+      <div id="aceFavGrid" class="grid grid-cols-4 gap-1.5"></div>
+      <!-- Buscador / Hash directo -->
+      <div class="flex gap-1.5 mt-1">
+        <input id="aceInput" type="text" placeholder="slug o hash (40 hex)"
+          class="flex-1 text-[11px] font-mono rounded-xl px-3 py-2 bg-[var(--chassis-bg)] border border-[var(--card-border)] outline-none"
+          style="color:var(--lcd-text)" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <button onclick="enviarAcestream()" class="plat-tab px-3 rounded-xl text-[10px] font-black active:scale-95" style="background:var(--btn-active-bg,#4f46e5);color:#fff;border:none">
+          PLAY
+        </button>
+      </div>
+      <div id="aceStatus" class="text-[10px] font-mono text-center opacity-70 min-h-[14px]"></div>
+      <!-- Resultados de búsqueda -->
+      <div id="aceResults" class="space-y-1 hidden"></div>
+    </div>
+  </div>
+
   <!-- 9. PIE DE PÁGINA DISCRETO: ESTADO + INFO + TEMA -->
   <div class="flex items-center justify-between text-[10px] px-1 border-t border-[var(--divider)] pt-1 flex-shrink-0 font-mono">
     <div class="flex items-center gap-1.5 truncate">
@@ -1374,6 +1398,127 @@
     if (lbl) lbl.textContent = 'Copiar Enlace (' + url.replace(/^https?:\/\//, '') + ')';
     const m = document.getElementById('modalInvitados');
     if (m) m.classList.remove('hidden');
+  }
+
+  // ============================================================
+  // ACESTREAM
+  // ============================================================
+  function toggleAcestream() {
+    const sec = document.getElementById('aceSection');
+    const btn = document.getElementById('btnAceToggle');
+    const hidden = sec.classList.toggle('hidden');
+    btn.textContent = hidden ? '▼ VER' : '▲ CERRAR';
+    if (!hidden) cargarFavoritosAce();
+  }
+
+  async function cargarFavoritosAce() {
+    const grid = document.getElementById('aceFavGrid');
+    if (!grid || grid.children.length > 0) return;
+    try {
+      const r = await fetch('/api/acestream/channels');
+      const channels = await r.json();
+      grid.innerHTML = '';
+      channels.forEach(ch => {
+        const btn = document.createElement('button');
+        btn.className = 'plat-tab py-2 px-1 rounded-xl text-[10px] font-black flex flex-col items-center justify-center gap-0.5 shadow-sm active:scale-95 transition-all';
+        btn.innerHTML = `<span class="text-base">${ch.icon || '📺'}</span><span>${ch.name}</span>`;
+        btn.onclick = () => lanzarAceFavorito(ch);
+        grid.appendChild(btn);
+      });
+    } catch(e) {
+      grid.innerHTML = '<span class="text-[10px] opacity-50 col-span-4">Error cargando favoritos</span>';
+    }
+  }
+
+  async function lanzarAceFavorito(ch) {
+    vibrar();
+    const st = document.getElementById('aceStatus');
+    const res = document.getElementById('aceResults');
+    res.classList.add('hidden');
+    res.innerHTML = '';
+
+    if (ch.hash) {
+      st.textContent = `Enviando ${ch.name}...`;
+      const r = await fetch(`/api/acestream?hash=${ch.hash}`);
+      const d = await r.json();
+      st.textContent = d.mensaje;
+      return;
+    }
+    if (ch.slug) {
+      st.textContent = `Buscando señales de ${ch.name}...`;
+      const r = await fetch(`/api/acestream/search?q=${encodeURIComponent(ch.slug)}`);
+      const signals = await r.json();
+      if (!signals.length) { st.textContent = 'Sin señales disponibles'; return; }
+      if (signals.length === 1) {
+        st.textContent = `Enviando ${ch.name}...`;
+        const r2 = await fetch(`/api/acestream?hash=${signals[0].hash}`);
+        const d2 = await r2.json();
+        st.textContent = d2.mensaje;
+        return;
+      }
+      st.textContent = `${signals.length} señales encontradas — elige:`;
+      res.innerHTML = '';
+      signals.slice(0,6).forEach((s,i) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-1.5';
+        row.innerHTML = `
+          <span class="flex-1 text-[10px] font-mono opacity-70 truncate">${s.name || 'Señal '+(i+1)}</span>
+          <button class="plat-tab px-2 py-1 rounded-lg text-[9px] font-black active:scale-95" onclick="enviarAceHash('${s.hash}')">PLAY</button>`;
+        res.appendChild(row);
+      });
+      res.classList.remove('hidden');
+    }
+  }
+
+  async function enviarAceHash(hash) {
+    vibrar();
+    const st = document.getElementById('aceStatus');
+    const res = document.getElementById('aceResults');
+    res.classList.add('hidden');
+    st.textContent = 'Enviando a TV...';
+    const r = await fetch(`/api/acestream?hash=${hash}`);
+    const d = await r.json();
+    st.textContent = d.mensaje;
+  }
+
+  async function enviarAcestream() {
+    vibrar();
+    const inp = document.getElementById('aceInput').value.trim();
+    if (!inp) return;
+    const st = document.getElementById('aceStatus');
+    const res = document.getElementById('aceResults');
+    res.classList.add('hidden');
+    // Hash directo (40 hex)
+    if (/^[a-f0-9]{40}$/.test(inp)) {
+      st.textContent = 'Enviando hash a TV...';
+      const r = await fetch(`/api/acestream?hash=${inp}`);
+      const d = await r.json();
+      st.textContent = d.mensaje;
+      return;
+    }
+    // Slug / nombre
+    st.textContent = `Buscando "${inp}"...`;
+    const r = await fetch(`/api/acestream/search?q=${encodeURIComponent(inp)}`);
+    const signals = await r.json();
+    if (!signals.length) { st.textContent = 'Sin señales encontradas'; return; }
+    if (signals.length === 1) {
+      st.textContent = 'Enviando a TV...';
+      const r2 = await fetch(`/api/acestream?hash=${signals[0].hash}`);
+      const d2 = await r2.json();
+      st.textContent = d2.mensaje;
+      return;
+    }
+    st.textContent = `${signals.length} señales — elige:`;
+    res.innerHTML = '';
+    signals.slice(0,6).forEach((s,i) => {
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-1.5';
+      row.innerHTML = `
+        <span class="flex-1 text-[10px] font-mono opacity-70 truncate">${s.name || 'Señal '+(i+1)}</span>
+        <button class="plat-tab px-2 py-1 rounded-lg text-[9px] font-black active:scale-95" onclick="enviarAceHash('${s.hash}')">PLAY</button>`;
+      res.appendChild(row);
+    });
+    res.classList.remove('hidden');
   }
 
   function cerrarModalInvitados() {

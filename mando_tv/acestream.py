@@ -100,7 +100,7 @@ def proxy_start(ace_hash: str) -> bool:
     return False
 
 
-def hls_start(ace_hash: str) -> str | None:
+def hls_start(ace_hash: str) -> object:
     """
     Arranca el pipeline HLS completo. Devuelve la URL del player.html o None si falla.
     """

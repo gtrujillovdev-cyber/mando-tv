@@ -134,6 +134,8 @@ def _cmd_lanzar_xiaomi(plataforma: str, q_clean: str) -> str:
             "prime": f"https://app.primevideo.com/search?phrase={q_enc}",
             "amazon": f"https://app.primevideo.com/search?phrase={q_enc}",
             "disney": f"https://www.disneyplus.com/search/{q_enc}",
+            "max": f"https://play.max.com/search?q={q_enc}",
+            "hbo": f"https://play.max.com/search?q={q_enc}",
         }
         uri = deep_links.get(plataforma)
         if uri:
@@ -193,6 +195,8 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
                 params["contentTarget"] = f"https://www.amazon.es/s?k={q_enc}"
             elif "disney" in app_id:
                 params["contentTarget"] = f"https://www.disneyplus.com/search/{q_enc}"
+            elif "wbd" in app_id or "hbo" in app_id:
+                params["contentTarget"] = f"https://play.max.com/search?q={q_enc}"
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
 

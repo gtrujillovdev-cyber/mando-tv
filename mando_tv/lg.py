@@ -156,6 +156,19 @@ def _loop() -> asyncio.AbstractEventLoop:
     return _loop_bg
 
 
+def _ws_abierto(ws) -> bool:
+    """Comprueba si un WebSocket (websockets <=12 o >=13) sigue abierto."""
+    if ws is None:
+        return False
+    closed = getattr(ws, "closed", None)
+    if closed is not None:
+        return not closed
+    state = getattr(ws, "state", None)
+    if state is not None:
+        return getattr(state, "name", "") == "OPEN"
+    return True
+
+
 class _Sesion:
     """Conexión SSAP persistente + socket de puntero persistente."""
 
@@ -192,7 +205,8 @@ class _Sesion:
         self.ws = ws
 
     async def req(self, uri: str, payload: Optional[Dict] = None, timeout: float = 3.0) -> Dict:
-        if self.ws is None:
+        if not _ws_abierto(self.ws):
+            await self.cerrar()
             await self.conectar()
         rid = uuid.uuid4().hex[:8]
         msg = {"type": "request", "id": rid, "uri": uri}
@@ -206,9 +220,9 @@ class _Sesion:
 
     async def boton(self, nombre: str):
         import websockets
-        # El socket de puntero se renueva si lleva inactivo: tras abrir apps/mirroring la LG
+        # El socket de puntero se renueva si lleva inactivo o cerrado: tras abrir apps/mirroring la LG
         # lo descarta sin avisar y las escrituras se pierden en silencio.
-        if self.ptr is not None and time.time() - self.ptr_t > 8:
+        if self.ptr is not None and (not _ws_abierto(self.ptr) or time.time() - self.ptr_t > 8):
             try:
                 await self.ptr.close()
             except Exception:
@@ -317,6 +331,11 @@ async def _ejecutar(accion: str, p: Dict):
                     break
         elif not ok and app_id == "dazn":
             r = await s.req("ssap://system.launcher/open", {"id": "com.dazn.app", "params": params})
+        elif not ok and app_id == "com.wbd.stream":
+            for alt_id in ("com.hbo.hbonow", "com.hbomax.app"):
+                r = await s.req("ssap://system.launcher/open", {"id": alt_id, "params": params})
+                if r.get("payload", {}).get("returnValue", False):
+                    break
         return r.get("payload", {}).get("returnValue", True)
     if accion == "reset_ptr":
         # Fuerza la recreación del socket de puntero tras un lanzamiento de app.
@@ -347,35 +366,38 @@ async def _ejecutar(accion: str, p: Dict):
     return False
 
 
+_last_lg_info: Dict[str, Any] = {"volume": 0, "backlight": 0, "soundOutput": "tv_speaker"}
+
+
 async def _leer_info_actual() -> Dict[str, Any]:
     s = _sesion
-    vol = 0
-    backlight = 0
-    sound_out = "tv_speaker"
+    # No silenciar errores de conexión en la primera consulta para que _con_reintento
+    # cierre el WebSocket muerto tras inactividad y reconecte automáticamente.
+    r_vol = await s.req("ssap://audio/getVolume", timeout=1.5)
+    payload = r_vol.get("payload", {})
+    vs = payload.get("volumeStatus", {})
+    vol = vs.get("volume", payload.get("volume", _last_lg_info["volume"]))
+    sound_out = vs.get("soundOutput", _last_lg_info["soundOutput"])
+    backlight = _last_lg_info["backlight"]
     try:
-        r_vol = await s.req("ssap://audio/getVolume", timeout=1.2)
-        payload = r_vol.get("payload", {})
-        vs = payload.get("volumeStatus", {})
-        vol = vs.get("volume", payload.get("volume", 0))
-        sound_out = vs.get("soundOutput", sound_out)
-    except Exception:
-        pass
-    try:
-        r_pic = await s.req("ssap://settings/getSystemSettings", {"category": "picture", "keys": ["backlight", "brightness"]}, timeout=1.2)
+        r_pic = await s.req("ssap://settings/getSystemSettings", {"category": "picture", "keys": ["backlight", "brightness"]}, timeout=1.5)
         settings = r_pic.get("payload", {}).get("settings", {})
-        backlight = int(settings.get("backlight", settings.get("brightness", 0)))
+        backlight = int(settings.get("backlight", settings.get("brightness", backlight)))
     except Exception:
-        pass
-    return {"volume": vol, "backlight": backlight, "soundOutput": sound_out}
+        if not _ws_abierto(s.ws):
+            raise
+    info = {"volume": vol, "backlight": backlight, "soundOutput": sound_out}
+    _last_lg_info.update(info)
+    return info
 
 
 def obtener_info_lg() -> Dict[str, Any]:
     """Obtiene volumen, retroiluminación y salida de audio actuales de la LG reutilizando el WebSocket."""
     try:
         fut = asyncio.run_coroutine_threadsafe(_con_reintento(_leer_info_actual), _loop())
-        return fut.result(timeout=2.0)
+        return fut.result(timeout=3.0)
     except Exception:
-        return {"volume": 0, "backlight": 0, "soundOutput": "tv_speaker"}
+        return dict(_last_lg_info)
 
 
 async def enviar_comando_lg(accion: str, payload_extra: Optional[Dict] = None) -> bool:
@@ -445,7 +467,15 @@ def apagar_lg():
 def lg_noche(minutos: float = 90.0):
     print(f"\n{Color.BOLD}🌙 [LG 65\"] ACTIVANDO MODO NOCHE...{Color.END}")
     print(f"  • Retroiluminación: {Color.CYAN}6%{Color.END}")
-    print(f"  • Temporizador de apagado: {Color.CYAN}{minutos} minutos ({minutos/60:.1f}h){Color.END}")
+    con_timer = minutos and minutos > 0
+    if con_timer:
+        print(f"  • Temporizador de apagado: {Color.CYAN}{minutos} minutos ({minutos/60:.1f}h){Color.END}")
+        msg_ajuste = f"🌙 Modo Noche: Retroiluminación al 6% | Temporizador {int(minutos)}m"
+        msg_toast = f"🌙 Modo Noche LG: Retroiluminación 6% | Apagado automático en {int(minutos)}m"
+    else:
+        print(f"  • Temporizador de apagado: {Color.CYAN}Desactivado{Color.END}")
+        msg_ajuste = "🌙 Modo Noche: Retroiluminación al 6% | Sin temporizador"
+        msg_toast = "🌙 Modo Noche LG: Retroiluminación 6% (sin temporizador)"
 
     run_lg("ajustes", {
         "category": "picture",
@@ -454,13 +484,15 @@ def lg_noche(minutos: float = 90.0):
             "brightness": "45",
             "energySaving": "min"
         },
-        "mensaje": f"🌙 Modo Noche: Retroiluminación al 6% | Temporizador {minutos}m"
+        "mensaje": msg_ajuste
     })
-    run_lg("toast", {
-        "mensaje": f"🌙 Modo Noche LG: Retroiluminación 6% | Apagado automático en {int(minutos)}m"
-    })
-    programar_temporizador_lg(minutos)
-    print(f"{Color.GREEN}[✓] LG 65\": Retroiluminación reducida al 6% y temporizador de {minutos}m activado.{Color.END}\n")
+    run_lg("toast", {"mensaje": msg_toast})
+    if con_timer:
+        programar_temporizador_lg(minutos)
+        print(f"{Color.GREEN}[✓] LG 65\": Retroiluminación reducida al 6% y temporizador de {int(minutos)}m activado.{Color.END}\n")
+    else:
+        cancelar_temporizador_lg(silencioso=True)
+        print(f"{Color.GREEN}[✓] LG 65\": Retroiluminación reducida al 6% (sin temporizador).{Color.END}\n")
 
 
 def lg_dia():

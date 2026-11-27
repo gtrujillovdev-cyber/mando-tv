@@ -94,27 +94,30 @@ class MandoHandler(BaseHTTPRequestHandler):
                 self._enviar_respuesta(_leer_web("siri.html").replace(b"__HOST__", host.encode()), "text/html; charset=utf-8")
 
             elif url.path == "/api/status":
+                qs = urllib.parse.parse_qs(url.query)
+                force_fresh = qs.get("fresh", ["0"])[0] in ("1", "true")
                 ahora = time.time()
-                if ahora - _cache_status_ts < 2.0 and _cache_status:
+                if not force_fresh and ahora - _cache_status_ts < 2.0 and _cache_status:
                     self._enviar_respuesta(_cache_status, "application/json")
                     return
 
                 adquirido = _status_lock.acquire(blocking=False)
                 if not adquirido:
-                    if _cache_status:
+                    if not force_fresh and _cache_status:
                         self._enviar_respuesta(_cache_status, "application/json")
                         return
                     _status_lock.acquire()
 
                 try:
-                    if time.time() - _cache_status_ts < 2.0 and _cache_status:
+                    if not force_fresh and time.time() - _cache_status_ts < 2.0 and _cache_status:
                         self._enviar_respuesta(_cache_status, "application/json")
                         return
                     fut_lg = _status_pool.submit(_consultar_estado_lg)
                     fut_xm = _status_pool.submit(_consultar_estado_xiaomi)
                     data = {}
+                    deadline = time.time() + 3.2
                     try:
-                        data.update(fut_lg.result(timeout=2.0))
+                        data.update(fut_lg.result(timeout=max(0.2, deadline - time.time())))
                     except Exception:
                         data.update({
                             "lg_online": False, "lg_state": "standby",
@@ -122,7 +125,7 @@ class MandoHandler(BaseHTTPRequestHandler):
                             "lg_vol": 0, "lg_backlight": 0, "lg_audio": "tv_speaker",
                         })
                     try:
-                        data.update(fut_xm.result(timeout=2.0))
+                        data.update(fut_xm.result(timeout=max(0.2, deadline - time.time())))
                     except Exception:
                         data.update({
                             "xiaomi_online": False, "xiaomi_state": "standby",
@@ -151,13 +154,18 @@ class MandoHandler(BaseHTTPRequestHandler):
                     return
 
                 # Respuesta HTTP instantánea (<1ms para feedback táctil en iPhone)
+                try:
+                    _noche_m = int(float(val)) if cmd == "noche" else 90
+                except (ValueError, TypeError):
+                    _noche_m = 90
+                _noche_lbl = f"🌙 Modo Noche (6% + {_noche_m}m)" if _noche_m > 0 else "🌙 Modo Noche (6% · Sin temp.)"
                 labels = {
                     "vol_up": "Volumen +", "vol_down": "Volumen -", "mute": "Mute",
                     "ch_up": "Canal +", "ch_down": "Canal -",
                     "up": "▲ Arriba", "down": "▼ Abajo", "left": "◄ Izquierda", "right": "► Derecha", "enter": "OK",
                     "play_pause": "Play / Pausa", "rewind": "⏪ -10s", "fast_forward": "⏩ +10s",
                     "back": "↩ Atrás", "home": "🏠 Inicio", "settings": "⚙️ Ajustes", "info": "ℹ️ Info", "source": "🔌 HDMI",
-                    "dia": "☀️ Modo Día (100%)", "noche": "🌙 Modo Noche (6% + 90m)",
+                    "dia": "☀️ Modo Día (100%)", "noche": _noche_lbl,
                     "cine": "🎬 Modo Cine", "juego": "🎮 Modo Juego", "descanso": "👁️ Modo Descanso", "solo_audio": "📻 Solo Audio",
                     "encender": "⚡ Encendiendo...", "apagar": "🔌 Apagando...",
                     "set_brillo": f"☀️ Brillo: {val}%", "set_volumen": f"🔊 Vol: {val}%",
@@ -595,11 +603,15 @@ class MandoHandler(BaseHTTPRequestHandler):
 
         # 4. MODOS DE IMAGEN & SUEÑO
         elif cmd == "noche":
-            try: mins = max(10.0, min(360.0, float(val)))
-            except (ValueError, TypeError): mins = 90.0
-            if target == "lg": lg.lg_noche(mins); return f"🌙 LG: Modo Noche (6% + {int(mins)}m)"
-            elif target == "xiaomi": xiaomi.xiaomi_noche(mins); return f"🌙 Xiaomi: Modo Noche (6% + {int(mins)}m)"
-            else: scenes.modo_noche(mins); return f"🌙 Ambas: Modo Noche (6% + {int(mins)}m)"
+            try:
+                raw_mins = float(val)
+                mins = 0.0 if raw_mins <= 0 else max(5.0, min(360.0, raw_mins))
+            except (ValueError, TypeError):
+                mins = 90.0
+            suf = f"+ {int(mins)}m" if mins > 0 else "sin temp."
+            if target == "lg": lg.lg_noche(mins); return f"🌙 LG: Modo Noche (6% {suf})"
+            elif target == "xiaomi": xiaomi.xiaomi_noche(mins); return f"🌙 Xiaomi: Modo Noche (6% {suf})"
+            else: scenes.modo_noche(mins); return f"🌙 Ambas: Modo Noche (6% {suf})"
 
         elif cmd == "cine":
             if target == "lg": lg.lg_cine(); return "🎬 LG: Filmmaker Mode D65"

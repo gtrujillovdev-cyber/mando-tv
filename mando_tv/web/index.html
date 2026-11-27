@@ -176,7 +176,8 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding-top: max(var(--sat), 4px);
+      /* Margen superior extra (+18px sobre safe-area) para quedar debajo del difuminado superior de iOS */
+      padding-top: calc(max(var(--sat), 6px) + 18px);
       padding-bottom: max(var(--sab), 6px);
       padding-left: 10px;
       padding-right: 10px;
@@ -187,12 +188,15 @@
 
     /* PANTALLA LCD RETRO DE FÓSFORO Y ALTO CONTRASTE */
     .retro-lcd {
+      position: relative;
+      z-index: 2;
       background: var(--lcd-bg);
       border: 1.5px solid var(--lcd-border);
       border-radius: 10px;
       box-shadow: var(--lcd-shadow);
       font-family: ui-monospace, "SF Mono", "Courier New", monospace;
       color: var(--lcd-text);
+      -webkit-font-smoothing: antialiased;
       transition: all 0.2s ease;
     }
 
@@ -464,7 +468,7 @@
 
   <!-- 1. PANTALLA LCD RETRO DE ESTADO SUPERIOR (ALTA LEGIBILIDAD) -->
   <div class="retro-lcd px-2.5 py-1 flex items-center justify-between text-[10.5px] tracking-wider flex-shrink-0 font-mono font-bold">
-    <div class="flex items-center gap-1.5 truncate">
+    <div onclick="forzarReconexionManual()" title="Toca para resincronizar estado" class="flex items-center gap-1.5 truncate cursor-pointer active:opacity-70">
       <span id="lcdPwrDot" class="inline-block w-2.5 h-2.5 rounded-full bg-slate-400 transition-all flex-shrink-0"></span>
       <span id="lcdTarget" class="truncate">SALÓN · STANDBY</span>
       <span class="opacity-40">|</span>
@@ -502,23 +506,28 @@
 
   <!-- 3. APPS & BÚSQUEDA RÁPIDA (ZONA SUPERIOR) -->
   <div class="w-full flex-shrink-0 space-y-1">
-    <div class="grid grid-cols-3 gap-1.5 w-full">
-      <button type="button" onclick="lanzarPlataforma('smarttube')" id="plat-smarttube" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+    <div class="grid grid-cols-4 gap-1.5 w-full">
+      <button type="button" onclick="lanzarPlataforma('smarttube')" id="plat-smarttube" class="plat-tab py-1.5 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all whitespace-nowrap">
         <span class="text-xs">📺</span> <span id="lblTube">SmartTube</span>
       </button>
-      <button type="button" onclick="lanzarPlataforma('netflix')" id="plat-netflix" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+      <button type="button" onclick="lanzarPlataforma('netflix')" id="plat-netflix" class="plat-tab py-1.5 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all whitespace-nowrap">
         <span class="text-xs">🍿</span> <span>Netflix</span>
       </button>
-      <button type="button" onclick="lanzarPlataforma('prime')" id="plat-prime" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+      <button type="button" onclick="lanzarPlataforma('prime')" id="plat-prime" class="plat-tab py-1.5 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all whitespace-nowrap">
         <span class="text-xs">📦</span> <span>Prime</span>
       </button>
-      <button type="button" onclick="lanzarPlataforma('disney')" id="plat-disney" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+      <button type="button" onclick="lanzarPlataforma('max')" id="plat-max" class="plat-tab py-1.5 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all whitespace-nowrap">
+        <span class="text-xs">🟣</span> <span>HBO Max</span>
+      </button>
+    </div>
+    <div class="grid grid-cols-3 gap-1.5 w-full">
+      <button type="button" onclick="lanzarPlataforma('disney')" id="plat-disney" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all whitespace-nowrap">
         <span class="text-xs">✨</span> <span>Disney+</span>
       </button>
-      <button type="button" onclick="lanzarPlataforma('movistar')" id="plat-movistar" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+      <button type="button" onclick="lanzarPlataforma('movistar')" id="plat-movistar" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all whitespace-nowrap">
         <span class="text-xs">🔵</span> <span>Movistar+</span>
       </button>
-      <button type="button" onclick="lanzarPlataforma('dazn')" id="plat-dazn" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all">
+      <button type="button" onclick="lanzarPlataforma('dazn')" id="plat-dazn" class="plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all whitespace-nowrap">
         <span class="text-xs">⚽</span> <span>DAZN</span>
       </button>
     </div>
@@ -541,7 +550,7 @@
 
   <!-- 4. MODOS DE IMAGEN COMPACTOS -->
   <div class="grid grid-cols-5 gap-1.5 flex-shrink-0">
-    <button onclick="enviarNoche()" id="btnNoche" title="Modo Noche — toca para ciclar duración" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-indigo-500">
+    <button onclick="abrirModalNoche()" id="btnNoche" title="Modo Noche — toca para elegir temporizador" class="btn-retro py-1 px-1 rounded-xl text-center border-l-4 border-indigo-500">
       <div class="text-[11px] leading-none">🌙</div>
       <div class="text-[10px] font-black leading-tight mt-0.5">Noche</div>
       <div id="lblNocheMins" class="text-[8px] font-mono font-bold text-indigo-600 dark:text-indigo-300">6% • 90m</div>
@@ -773,6 +782,57 @@
   </div>
 </div>
 
+<!-- MODAL TEMPORIZADOR MODO NOCHE -->
+<div id="modalNoche" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if(event.target===this)cerrarModalNoche()">
+  <div class="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl max-w-xs w-full p-4 space-y-3 text-center shadow-2xl">
+    <div class="flex justify-between items-center pb-2 border-b border-[var(--divider)]">
+      <h3 class="text-xs font-black tracking-wider flex items-center gap-1.5" style="color: var(--btn-text)">
+        <span>🌙</span> <span>MODO NOCHE (BRILLO 6%)</span>
+      </h3>
+      <button onclick="cerrarModalNoche()" class="text-slate-400 hover:text-slate-600 font-bold text-sm px-2">✕</button>
+    </div>
+
+    <div class="text-[11px] font-semibold opacity-80" style="color: var(--btn-text-sub)">
+      Elige el temporizador de apagado automático:
+    </div>
+
+    <!-- Selector rápido -->
+    <div class="grid grid-cols-4 gap-1.5">
+      <button type="button" onclick="seleccionarMinutosNoche(15)" data-noche-preset="15" class="btn-retro py-1.5 rounded-xl text-xs font-black">15m</button>
+      <button type="button" onclick="seleccionarMinutosNoche(30)" data-noche-preset="30" class="btn-retro py-1.5 rounded-xl text-xs font-black">30m</button>
+      <button type="button" onclick="seleccionarMinutosNoche(45)" data-noche-preset="45" class="btn-retro py-1.5 rounded-xl text-xs font-black">45m</button>
+      <button type="button" onclick="seleccionarMinutosNoche(60)" data-noche-preset="60" class="btn-retro py-1.5 rounded-xl text-xs font-black">60m</button>
+      <button type="button" onclick="seleccionarMinutosNoche(90)" data-noche-preset="90" class="btn-retro py-1.5 rounded-xl text-xs font-black">90m</button>
+      <button type="button" onclick="seleccionarMinutosNoche(120)" data-noche-preset="120" class="btn-retro py-1.5 rounded-xl text-xs font-black">2h</button>
+      <button type="button" onclick="seleccionarMinutosNoche(180)" data-noche-preset="180" class="btn-retro py-1.5 rounded-xl text-xs font-black">3h</button>
+      <button type="button" onclick="seleccionarMinutosNoche(0)" data-noche-preset="0" class="btn-retro py-1.5 rounded-xl text-[10px] font-black">Sin temp.</button>
+    </div>
+
+    <!-- Ajuste personalizado -->
+    <div class="space-y-2 pt-1">
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="ajustarMinutosNoche(-5)" class="btn-retro w-10 h-9 rounded-xl font-black text-base">−5</button>
+        <div id="nocheMinsDisplay" class="flex-1 text-lg font-mono font-black text-indigo-500 dark:text-indigo-300">90 min</div>
+        <button type="button" onclick="ajustarMinutosNoche(5)" class="btn-retro w-10 h-9 rounded-xl font-black text-base">+5</button>
+      </div>
+      <input id="sliderNocheMins" type="range" min="0" max="240" step="5" value="90"
+        oninput="seleccionarMinutosNoche(parseInt(this.value, 10))" class="w-full">
+    </div>
+
+    <!-- Botones de acción -->
+    <div class="space-y-1.5 pt-1">
+      <button type="button" onclick="confirmarModoNoche()" id="btnConfirmarNoche"
+        class="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow flex items-center justify-center gap-2 transition-all">
+        <span>🌙</span> <span id="lblConfirmarNoche">Activar Modo Noche (90 min)</span>
+      </button>
+      <button type="button" onclick="cerrarModalNoche()"
+        class="w-full py-1.5 px-3 btn-retro font-bold text-[10.5px] rounded-xl">
+        Cancelar
+      </button>
+    </div>
+  </div>
+</div>
+
 <script>
   let dispositivoActual = localStorage.getItem('mando_target') || 'lg';
   let plataformaActual = 'smarttube';
@@ -792,6 +852,8 @@
     'youtube': '▶️ Buscar o abrir en YouTube...',
     'netflix': '🍿 Buscar serie o peli en Netflix...',
     'prime': '📦 Buscar en Prime Video...',
+    'max': '🟣 Buscar o abrir en HBO Max...',
+    'hbo': '🟣 Buscar o abrir en HBO Max...',
     'disney': '✨ Buscar en Disney+...',
     'movistar': '🔵 Buscar o abrir en Movistar+...',
     'dazn': '⚽ Buscar o abrir en DAZN...'
@@ -801,6 +863,7 @@
     setTimeout(() => {
       setDispositivo(dispositivoActual);
       actualizarBotonTema();
+      actualizarLabelNocheBtn();
       iniciarAutoRepeticion();
     }, 0);
   });
@@ -986,6 +1049,8 @@
       'youtube': 'YouTube',
       'netflix': 'Netflix',
       'prime': 'Prime Video',
+      'max': 'HBO Max',
+      'hbo': 'HBO Max',
       'disney': 'Disney+',
       'movistar': 'Movistar Plus+',
       'dazn': 'DAZN'
@@ -1008,11 +1073,18 @@
   }
 
   function actualizarVisualPlataformas() {
-    const plats = ['smarttube', 'netflix', 'prime', 'disney', 'movistar', 'dazn'];
-    plats.forEach(p => {
+    const fila4 = ['smarttube', 'netflix', 'prime', 'max'];
+    const fila3 = ['disney', 'movistar', 'dazn'];
+    fila4.forEach(p => {
       const btn = document.getElementById('plat-' + p);
       if (btn) {
-        btn.className = 'plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all';
+        btn.className = 'plat-tab py-1.5 px-1 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-all whitespace-nowrap';
+      }
+    });
+    fila3.forEach(p => {
+      const btn = document.getElementById('plat-' + p);
+      if (btn) {
+        btn.className = 'plat-tab py-1.5 px-1 rounded-xl text-[10.5px] font-black flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all whitespace-nowrap';
       }
     });
     const inp = document.getElementById('inputBusqueda');
@@ -1028,7 +1100,7 @@
     vibrar();
     const query = document.getElementById('inputBusqueda').value.trim();
     const platEfectiva = (plataformaActual === 'smarttube' && dispositivoActual === 'lg') ? 'youtube' : plataformaActual;
-    const nombreDisplay = (platEfectiva === 'smarttube' ? 'SMARTTUBE' : (platEfectiva === 'movistar' ? 'MOVISTAR+' : platEfectiva.toUpperCase()));
+    const nombreDisplay = (platEfectiva === 'smarttube' ? 'SMARTTUBE' : (platEfectiva === 'movistar' ? 'MOVISTAR+' : (platEfectiva === 'max' || platEfectiva === 'hbo' ? 'HBO MAX' : platEfectiva.toUpperCase())));
     actualizarStatus('LANZANDO ' + nombreDisplay + (query ? ': ' + query : '...'));
 
     try {
@@ -1043,6 +1115,9 @@
 
   let _syncTimeout = null;
   let _syncEnCurso = false;
+  let _syncCtrl = null;
+  let _syncStartedAt = 0;
+  let _resumeRetryTimer = null;
 
   async function enviarAccion(cmd, val = '0') {
     vibrar();
@@ -1061,10 +1136,10 @@
       }
     }
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+    const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
     try {
-      const url = '/api/action?cmd=' + encodeURIComponent(cmd) + '&target=' + encodeURIComponent(dispositivoActual) + '&val=' + encodeURIComponent(val);
-      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      const url = '/api/action?cmd=' + encodeURIComponent(cmd) + '&target=' + encodeURIComponent(dispositivoActual) + '&val=' + encodeURIComponent(val) + '&_t=' + Date.now();
+      const res = await fetch(url, { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
       const data = await res.json();
       if (data.ok === false) {
         actualizarStatus('⚠ ' + (data.mensaje || 'ERROR'));
@@ -1079,9 +1154,11 @@
       }
       clearTimeout(_syncTimeout);
       const delaySync = (cmd === 'vol_up' || cmd === 'vol_down' || cmd === 'mute' || cmd === 'set_volumen') ? 250 : 600;
-      _syncTimeout = setTimeout(sincronizarEstadoServidor, delaySync);
+      _syncTimeout = setTimeout(() => sincronizarEstadoServidor(false), delaySync);
     } catch(e) {
-      actualizarStatus('ERR TRANSMISIÓN');
+      actualizarStatus('ERR TRANSMISIÓN — RECONECTANDO...');
+      clearTimeout(_syncTimeout);
+      _syncTimeout = setTimeout(() => sincronizarEstadoServidor(true), 600);
     } finally {
       if (abortTimer) clearTimeout(abortTimer);
     }
@@ -1195,13 +1272,28 @@
     }
   }
 
-  async function sincronizarEstadoServidor() {
-    if (_syncEnCurso) return;
+  async function sincronizarEstadoServidor(forceFresh = false) {
+    // Evitar bloqueo permanente de _syncEnCurso tras suspensión del WebView en iOS
+    if (_syncEnCurso) {
+      if (forceFresh || (Date.now() - _syncStartedAt) > 5500) {
+        try { if (_syncCtrl) _syncCtrl.abort(); } catch(e) {}
+        _syncEnCurso = false;
+      } else {
+        return;
+      }
+    }
     _syncEnCurso = true;
+    _syncStartedAt = Date.now();
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+    _syncCtrl = ctrl;
+    const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
     try {
-      const res = await fetch('/api/status', ctrl ? { signal: ctrl.signal } : undefined);
+      const qs = (forceFresh ? 'fresh=1&' : '') + '_t=' + Date.now();
+      const res = await fetch('/api/status?' + qs, {
+        cache: 'no-store',
+        ...(ctrl ? { signal: ctrl.signal } : {})
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (data.server_ip) _serverLanIp = data.server_ip;
       
@@ -1313,33 +1405,131 @@
       }
     } finally {
       if (abortTimer) clearTimeout(abortTimer);
-      _syncEnCurso = false;
+      if (_syncCtrl === ctrl) {
+        _syncCtrl = null;
+        _syncEnCurso = false;
+      }
     }
   }
 
-  const NOCHE_CICLOS = [30, 60, 90, 120, 180];
-  let nocheIdx = NOCHE_CICLOS.indexOf(90);
-  function enviarNoche() {
-    nocheIdx = (nocheIdx + 1) % NOCHE_CICLOS.length;
-    const mins = NOCHE_CICLOS[nocheIdx];
-    document.getElementById('lblNocheMins').textContent = '6% • ' + mins + 'm';
-    enviarAccion('noche', String(mins));
+  /* =======================================================================
+     MODO NOCHE CON TEMPORIZADOR PERSONALIZABLE
+     ======================================================================= */
+  let nocheMinsSeleccionados = (() => {
+    const saved = parseInt(localStorage.getItem('mando_noche_mins'), 10);
+    return (!isNaN(saved) && saved >= 0 && saved <= 360) ? saved : 90;
+  })();
+
+  function actualizarLabelNocheBtn() {
+    const lbl = document.getElementById('lblNocheMins');
+    if (!lbl) return;
+    lbl.textContent = nocheMinsSeleccionados > 0
+      ? ('6% • ' + nocheMinsSeleccionados + 'm')
+      : '6% • OFF';
   }
 
+  function _pintarModalNoche() {
+    const disp = document.getElementById('nocheMinsDisplay');
+    const slider = document.getElementById('sliderNocheMins');
+    const lblBtn = document.getElementById('lblConfirmarNoche');
+    if (disp) {
+      disp.textContent = nocheMinsSeleccionados > 0 ? (nocheMinsSeleccionados + ' min') : 'Sin temporizador';
+    }
+    if (slider) {
+      slider.value = Math.min(240, Math.max(0, nocheMinsSeleccionados));
+    }
+    if (lblBtn) {
+      lblBtn.textContent = nocheMinsSeleccionados > 0
+        ? ('Activar Modo Noche (' + nocheMinsSeleccionados + ' min)')
+        : 'Activar Modo Noche (Sin temp.)';
+    }
+    document.querySelectorAll('[data-noche-preset]').forEach(btn => {
+      const v = parseInt(btn.getAttribute('data-noche-preset'), 10);
+      const activo = (v === nocheMinsSeleccionados);
+      btn.style.borderColor = activo ? '#6366f1' : '';
+      btn.style.boxShadow = activo ? '0 0 10px rgba(99, 102, 241, 0.55)' : '';
+    });
+  }
+
+  function abrirModalNoche() {
+    vibrar();
+    _pintarModalNoche();
+    const m = document.getElementById('modalNoche');
+    if (m) m.classList.remove('hidden');
+  }
+
+  function cerrarModalNoche() {
+    const m = document.getElementById('modalNoche');
+    if (m) m.classList.add('hidden');
+  }
+
+  function seleccionarMinutosNoche(mins) {
+    vibrar();
+    nocheMinsSeleccionados = Math.max(0, Math.min(360, parseInt(mins, 10) || 0));
+    _pintarModalNoche();
+  }
+
+  function ajustarMinutosNoche(delta) {
+    vibrar();
+    nocheMinsSeleccionados = Math.max(0, Math.min(360, nocheMinsSeleccionados + delta));
+    _pintarModalNoche();
+  }
+
+  function confirmarModoNoche() {
+    localStorage.setItem('mando_noche_mins', String(nocheMinsSeleccionados));
+    actualizarLabelNocheBtn();
+    cerrarModalNoche();
+    enviarAccion('noche', String(nocheMinsSeleccionados));
+  }
+
+  /* =======================================================================
+     POLLING Y RECONEXIÓN AUTOMÁTICA AL VOLVER DE INACTIVIDAD (iOS PWA)
+     ======================================================================= */
   let _pollInterval = null;
   function iniciarPoll() {
     if (_pollInterval) return;
-    _pollInterval = setInterval(sincronizarEstadoServidor, 2500);
+    _pollInterval = setInterval(() => sincronizarEstadoServidor(false), 2500);
   }
   function detenerPoll() {
     if (_pollInterval) { clearInterval(_pollInterval); _pollInterval = null; }
   }
+
+  function reanudarConexion() {
+    if (document.hidden) return;
+    _fallosSyncConsecutivos = 0;
+    detenerPoll();
+    iniciarPoll();
+    sincronizarEstadoServidor(true);
+    // Segundo intento tras 1.2s por si el Wi-Fi del iPhone tarda unos instantes en despertar
+    clearTimeout(_resumeRetryTimer);
+    _resumeRetryTimer = setTimeout(() => {
+      if (!document.hidden) sincronizarEstadoServidor(true);
+    }, 1200);
+  }
+
+  function forzarReconexionManual() {
+    vibrar();
+    actualizarStatus('RESINCRONIZANDO...');
+    reanudarConexion();
+  }
+
   document.addEventListener('visibilitychange', () => {
-    document.hidden ? detenerPoll() : (iniciarPoll(), sincronizarEstadoServidor());
+    if (document.hidden) {
+      detenerPoll();
+      clearTimeout(_resumeRetryTimer);
+      try { if (_syncCtrl) _syncCtrl.abort(); } catch(e) {}
+      _syncCtrl = null;
+      _syncEnCurso = false;
+    } else {
+      reanudarConexion();
+    }
   });
+  window.addEventListener('pageshow', () => reanudarConexion());
+  window.addEventListener('focus', () => reanudarConexion());
+  window.addEventListener('online', () => reanudarConexion());
 
   iniciarPoll();
-  sincronizarEstadoServidor();
+  sincronizarEstadoServidor(true);
 
   function actualizarStatus(txt) {
     const el = document.getElementById('statusTxt');

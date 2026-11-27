@@ -227,11 +227,19 @@ def apagar_xiaomi(forzar_apagado_total: bool = False):
 def xiaomi_noche(minutos: float = 90.0):
     print(f"\n{Color.BOLD}🌙 [XIAOMI TV] ACTIVANDO MODO NOCHE...{Color.END}")
     print(f"  • Retroiluminación: {Color.CYAN}6%{Color.END}")
-    print(f"  • Temporizador de apagado: {Color.CYAN}{minutos} minutos ({minutos/60:.1f}h){Color.END}")
+    con_timer = minutos and minutos > 0
+    if con_timer:
+        print(f"  • Temporizador de apagado: {Color.CYAN}{minutos} minutos ({minutos/60:.1f}h){Color.END}")
+    else:
+        print(f"  • Temporizador de apagado: {Color.CYAN}Desactivado{Color.END}")
 
     ejecutar_adb_xiaomi("settings put global picture_backlight 6 && settings put system screen_brightness 15")
-    programar_temporizador_xiaomi(minutos)
-    print(f"{Color.GREEN}[✓] Xiaomi TV: Retroiluminación al 6% y temporizador de {minutos}m activado.{Color.END}\n")
+    if con_timer:
+        programar_temporizador_xiaomi(minutos)
+        print(f"{Color.GREEN}[✓] Xiaomi TV: Retroiluminación al 6% y temporizador de {int(minutos)}m activado.{Color.END}\n")
+    else:
+        cancelar_temporizador_xiaomi(silencioso=True)
+        print(f"{Color.GREEN}[✓] Xiaomi TV: Retroiluminación al 6% (sin temporizador).{Color.END}\n")
 
 
 def xiaomi_dia():
@@ -312,17 +320,23 @@ def estado_y_info_xiaomi() -> Dict[str, Any]:
     vol = 0
     backlight = 0
     awake = True
+    adb_ok = False
+    leyo_brillo = False
+    cmd_estado = (
+        'dumpsys power | grep -m1 -E "mWakefulness=|Display Power: state="; '
+        'echo "P:$(settings get global picture_backlight 2>/dev/null)"; '
+        'echo "B:$(settings get system screen_brightness 2>/dev/null)"; '
+        'echo "V:$(settings get system volume_music_speaker 2>/dev/null)"'
+    )
     try:
-        res = ejecutar_adb_xiaomi(
-            'dumpsys power | grep -m1 -E "mWakefulness=|Display Power: state="; '
-            'echo "P:$(settings get global picture_backlight 2>/dev/null)"; '
-            'echo "B:$(settings get system screen_brightness 2>/dev/null)"; '
-            'echo "V:$(settings get system volume_music_speaker 2>/dev/null)"',
-            timeout=1.5,
-            invalidar_cache=False,
-        )
+        res = ejecutar_adb_xiaomi(cmd_estado, timeout=1.5, invalidar_cache=False)
+        if not res or res.returncode != 0 or not (res.stdout or "").strip():
+            # Si ADB cayó tras inactividad pero el puerto 5555 sigue abierto, reconectar y reintentar una vez
+            if conectar_adb_xiaomi():
+                res = ejecutar_adb_xiaomi(cmd_estado, timeout=1.5, invalidar_cache=False)
         raw_pic_backlight: Optional[int] = None
-        if res and res.stdout:
+        if res and res.stdout and res.stdout.strip():
+            adb_ok = True
             for line in res.stdout.splitlines():
                 line = line.strip()
                 if "mWakefulness=" in line or "Display Power:" in line:
@@ -333,10 +347,12 @@ def estado_y_info_xiaomi() -> Dict[str, Any]:
                     raw = line[2:].strip()
                     if raw.isdigit():
                         raw_pic_backlight = max(0, min(100, int(raw)))
+                        leyo_brillo = True
                 elif line.startswith("B:"):
                     raw = line[2:].strip()
                     if raw.isdigit():
                         backlight = min(100, max(0, round((int(raw) / 255.0) * 100)))
+                        leyo_brillo = True
                 elif line.startswith("V:"):
                     raw = line[2:].strip()
                     if raw.isdigit():
@@ -346,7 +362,17 @@ def estado_y_info_xiaomi() -> Dict[str, Any]:
     except Exception:
         pass
 
-    is_on = awake and backlight > 0
+    if not adb_ok:
+        # El puerto 5555 está abierto pero ADB falló transitoriamente: no marcar OFF falsamente
+        if _info_cache.get("state") == "on":
+            _info_cache_ts = time.time() - INFO_CACHE_TTL + 1.0
+            return dict(_info_cache)
+        st = "booting" if (ahora - _wol_ts < BOOT_SEGUNDOS) else "standby"
+        _info_cache = {"state": st, "online": False, "volume": 0, "backlight": 0}
+        _info_cache_ts = time.time() - INFO_CACHE_TTL + 1.0
+        return dict(_info_cache)
+
+    is_on = awake and (backlight > 0 if leyo_brillo else True)
     state = "on" if is_on else ("booting" if (ahora - _wol_ts < BOOT_SEGUNDOS) else "standby")
     _info_cache = {
         "state": state,

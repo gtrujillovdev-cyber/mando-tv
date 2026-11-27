@@ -179,6 +179,32 @@ class TestServerResilience(unittest.TestCase):
         self.assertFalse(data["ok"])
         self.assertIn("LG", data["mensaje"])
 
+    def test_api_action_noche_uses_custom_timer_label(self):
+        with patch.object(server.MandoHandler, "ejecutar_comando"):
+            d45 = self._call_do_get("/api/action?cmd=noche&target=lg&val=45")
+            d0 = self._call_do_get("/api/action?cmd=noche&target=lg&val=0")
+        self.assertTrue(d45["ok"])
+        self.assertIn("45m", d45["mensaje"])
+        self.assertTrue(d0["ok"])
+        self.assertIn("Sin temp.", d0["mensaje"])
+
+    def test_estado_xiaomi_transient_adb_error_preserves_on_state(self):
+        xiaomi._info_cache = {"state": "on", "online": True, "volume": 40, "backlight": 60}
+        xiaomi._info_cache_ts = 0.0
+        xiaomi._adb_saneado = True
+        with patch.object(discovery, "resolver_ip_xiaomi", return_value="192.168.1.172"), \
+             patch.object(discovery, "puerto_abierto", return_value=True), \
+             patch.object(xiaomi, "ejecutar_adb_xiaomi", return_value=None), \
+             patch.object(xiaomi, "conectar_adb_xiaomi", return_value=False):
+            info = xiaomi.estado_y_info_xiaomi()
+        self.assertEqual(info["state"], "on")
+        self.assertTrue(info["online"])
+
+    def test_streaming_max_hbo_deeplink(self):
+        cmd = streaming._cmd_lanzar_xiaomi("max", "the last of us")
+        self.assertIn("com.wbd.stream", cmd)
+        self.assertIn("play.max.com/search", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

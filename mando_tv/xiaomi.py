@@ -1,14 +1,16 @@
-"""Control de la Xiaomi TV (Android TV vía ADB)."""
+"""Control de la Xiaomi TV (Android TV vía shell ADB persistente + cola prioritaria)."""
+from collections import deque
 import os
+import re
+import select
 import subprocess
-import sys
 import threading
 import time
-from typing import Any, Dict, Optional
-from .config import Color, MAC_XIAOMI, ROOT_DIR, TIMER_FILE_XIAOMI_META
+import uuid
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
+from .config import Color, MAC_XIAOMI, TIMER_FILE_XIAOMI_META
 from .wol import enviar_wol
-from . import discovery
-
+from . import discovery, metrics, timers
 
 _wol_ts: float = 0.0
 BOOT_SEGUNDOS = 60
@@ -17,14 +19,136 @@ _adb_conectado: bool = False
 _adb_saneado: bool = False
 _adb_lock = threading.Lock()
 
-_info_cache: Dict[str, Any] = {"state": "standby", "online": False, "volume": 0, "backlight": 0}
+_vol_min: int = 0
+_vol_max: int = 100
+
+_info_cache: Dict[str, Any] = {
+    "state": "standby",
+    "online": False,
+    "volume": 0,
+    "volume_raw": 0,
+    "volume_max": 100,
+    "muted": False,
+    "audio_device": "speaker",
+    "backlight": 0,
+}
 _info_cache_ts: float = 0.0
+_last_interactive_ts: float = 0.0
 INFO_CACHE_TTL = 5.0
+INFO_NEG_TTL = 3.0
+
+_state_listeners_lock = threading.Lock()
+_state_listeners: List[Callable[[Dict[str, Any]], None]] = []
 
 
-def invalidar_cache_xiaomi():
+def registrar_listener_estado(cb: Callable[[Dict[str, Any]], None]) -> None:
+    """Registra un callback invocado cuando cambia el estado o volumen de Xiaomi."""
+    with _state_listeners_lock:
+        if cb not in _state_listeners:
+            _state_listeners.append(cb)
+
+
+def _notificar_estado() -> None:
+    snap = dict(_info_cache)
+    with _state_listeners_lock:
+        listeners = list(_state_listeners)
+    for cb in listeners:
+        try:
+            cb(snap)
+        except Exception:
+            pass
+
+
+def invalidar_cache_xiaomi() -> None:
     global _info_cache_ts
     _info_cache_ts = 0.0
+
+
+class _AdbShell:
+    """Sesión interactiva persistente `adb -s <ip>:5555 shell` sin fork por pulsación."""
+
+    def __init__(self) -> None:
+        self._proc: Optional[subprocess.Popen] = None
+        self._ip: str = ""
+
+    def close(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._ip = ""
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _ensure(self, ip: str) -> subprocess.Popen:
+        if self._proc is not None and self._proc.poll() is None and self._ip == ip:
+            return self._proc
+        self.close()
+        proc = subprocess.Popen(
+            ["adb", "-s", f"{ip}:5555", "shell"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=0,
+        )
+        self._proc = proc
+        self._ip = ip
+        return proc
+
+    def exec(self, ip: str, comando_shell: str, timeout: float) -> Tuple[int, str]:
+        proc = self._ensure(ip)
+        if proc.stdin is None or proc.stdout is None:
+            self.close()
+            raise RuntimeError("ADB shell sin pipes")
+        token = uuid.uuid4().hex[:10]
+        marker_re = re.compile(rb"__M_RC_(-?\d+)_" + token.encode("ascii") + rb"__\r?\n")
+        cmd_line = "({cmd}); printf '\\n__M_RC_%d_%s__\\n' $? '{tok}'\n".format(
+            cmd=comando_shell,
+            tok=token,
+        )
+        try:
+            proc.stdin.write(cmd_line.encode("utf-8"))
+            proc.stdin.flush()
+        except Exception:
+            self.close()
+            raise
+
+        fd = proc.stdout.fileno()
+        buf = bytearray()
+        deadline = time.time() + max(0.2, float(timeout))
+        while True:
+            m = marker_re.search(buf)
+            if m:
+                rc = int(m.group(1))
+                out = bytes(buf[:m.start()]).decode("utf-8", errors="replace").strip()
+                return rc, out
+
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                self.close()
+                raise TimeoutError(f"ADB shell timeout ({timeout}s)")
+
+            ready, _, _ = select.select([fd], [], [], min(0.25, remaining))
+            if not ready:
+                continue
+            chunk = os.read(fd, 8192)
+            if not chunk:
+                self.close()
+                raise ConnectionError("ADB shell cerrado")
+            buf.extend(chunk)
+
+
+_adb_shell = _AdbShell()
 
 
 def conectar_adb_xiaomi() -> bool:
@@ -33,16 +157,22 @@ def conectar_adb_xiaomi() -> bool:
     if not discovery.puerto_abierto(ip, 5555, timeout=0.25):
         _adb_conectado = False
         _adb_saneado = False
+        _adb_shell.close()
         return False
     try:
         res = subprocess.run(
             ["adb", "connect", f"{ip}:5555"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
         )
         _adb_conectado = (res.returncode == 0)
+        if not _adb_conectado:
+            _adb_shell.close()
     except Exception:
         _adb_conectado = False
         _adb_saneado = False
+        _adb_shell.close()
     return _adb_conectado
 
 
@@ -58,36 +188,177 @@ def esperar_xiaomi(timeout: float = 8.0) -> bool:
 
 
 def _ejecutar_adb_raw(ip: str, comando_shell: str, timeout: float):
-    return subprocess.run(
-        ["adb", "-s", f"{ip}:5555", "shell", comando_shell],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout
+    """Ejecuta un comando en el shell ADB persistente devolviendo CompletedProcess."""
+    rc, out = _adb_shell.exec(ip, comando_shell, timeout)
+    return subprocess.CompletedProcess(
+        args=["adb", "-s", f"{ip}:5555", "shell", comando_shell],
+        returncode=rc,
+        stdout=out,
+        stderr="",
     )
 
 
 def ejecutar_adb_xiaomi(comando_shell: str, timeout: float = 2.5, invalidar_cache: bool = True):
-    global _adb_conectado, _adb_saneado
+    global _adb_conectado, _adb_saneado, _last_interactive_ts
+    t0 = time.perf_counter()
     with _adb_lock:
+        if invalidar_cache:
+            _last_interactive_ts = time.time()
         ip = discovery.resolver_ip_xiaomi()
         if not _adb_conectado and not conectar_adb_xiaomi():
+            metrics.record_op("xiaomi", comando_shell[:32], 0.0, (time.perf_counter() - t0) * 1000.0, False, "disconnected")
             return None
         try:
             res = _ejecutar_adb_raw(ip, comando_shell, timeout)
-            err = (res.stderr or "").lower()
+            err = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
             if res.returncode != 0 and ("device not found" in err or "offline" in err or "closed" in err):
                 _adb_conectado = False
+                _adb_shell.close()
                 if conectar_adb_xiaomi():
                     ip = discovery.resolver_ip_xiaomi()
                     res = _ejecutar_adb_raw(ip, comando_shell, timeout)
             if invalidar_cache:
                 invalidar_cache_xiaomi()
+            metrics.record_op(
+                "xiaomi",
+                comando_shell[:32],
+                0.0,
+                (time.perf_counter() - t0) * 1000.0,
+                res.returncode == 0,
+            )
             return res
-        except Exception:
+        except Exception as exc:
             _adb_conectado = False
             _adb_saneado = False
+            _adb_shell.close()
+            # Reintento único reconectando ADB si el puerto sigue abierto
+            try:
+                if conectar_adb_xiaomi():
+                    ip = discovery.resolver_ip_xiaomi()
+                    res = _ejecutar_adb_raw(ip, comando_shell, timeout)
+                    if invalidar_cache:
+                        invalidar_cache_xiaomi()
+                    metrics.record_op(
+                        "xiaomi",
+                        comando_shell[:32],
+                        0.0,
+                        (time.perf_counter() - t0) * 1000.0,
+                        res.returncode == 0,
+                    )
+                    return res
+            except Exception:
+                pass
+            metrics.record_op(
+                "xiaomi",
+                comando_shell[:32],
+                0.0,
+                (time.perf_counter() - t0) * 1000.0,
+                False,
+                str(exc),
+            )
             return None
 
 
-def sanear_ajustes_xiaomi_si_necesario():
+class _XiaomiDispatcher:
+    """Cola prioritaria por dispositivo: P0 FIFO acotada + P1 coalescing para sliders."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._p0: Deque[Tuple[str, float, Callable[[], Any]]] = deque()
+        self._p1: Dict[str, Tuple[float, Callable[[], Any]]] = {}
+        self._started = False
+
+    def _ensure_worker(self) -> None:
+        if not self._started:
+            self._started = True
+            t = threading.Thread(target=self._worker_loop, name="xiaomi-worker", daemon=True)
+            t.start()
+
+    def enqueue_key(self, op_name: str, fn: Callable[[], Any]) -> bool:
+        with self._cond:
+            self._ensure_worker()
+            # Evitar acumulación de auto-repetición: máx 4 comandos en cola
+            if len(self._p0) >= 4 and any(item[0] == op_name for item in self._p0):
+                metrics.record_op("xiaomi", op_name, 0.0, 0.0, True, "coalesced_drop")
+                return False
+            if len(self._p0) >= 6:
+                self._p0.popleft()
+            self._p0.append((op_name, time.perf_counter(), fn))
+            self._cond.notify()
+            return True
+
+    def enqueue_slider(self, slot: str, fn: Callable[[], Any]) -> None:
+        with self._cond:
+            self._ensure_worker()
+            self._p1[slot] = (time.perf_counter(), fn)
+            self._cond.notify()
+
+    def _worker_loop(self) -> None:
+        while True:
+            fn = None
+            op_name = ""
+            enqueued_at = 0.0
+            with self._cond:
+                while not self._p0 and not self._p1:
+                    self._cond.wait()
+                if self._p0:
+                    op_name, enqueued_at, fn = self._p0.popleft()
+                else:
+                    slot = next(iter(self._p1))
+                    enqueued_at, fn = self._p1.pop(slot)
+                    op_name = slot
+            queue_ms = (time.perf_counter() - enqueued_at) * 1000.0
+            t0 = time.perf_counter()
+            ok = True
+            err = ""
+            try:
+                res = fn()
+                if res is False:
+                    ok = False
+            except Exception as exc:
+                ok = False
+                err = str(exc)
+            exec_ms = (time.perf_counter() - t0) * 1000.0
+            metrics.record_op("xiaomi", op_name, queue_ms, exec_ms, ok, err)
+
+
+_dispatcher = _XiaomiDispatcher()
+
+
+def despachar_tecla(op_name: str, comando_shell: str) -> None:
+    """Encola una pulsación en la cola prioritaria FIFO acotada de Xiaomi."""
+    global _last_interactive_ts
+    _last_interactive_ts = time.time()
+    _dispatcher.enqueue_key(op_name, lambda: ejecutar_adb_xiaomi(comando_shell, timeout=2.0))
+
+
+def despachar_volumen(pct: int) -> None:
+    """Encola un ajuste de volumen en el slot coalesced P1."""
+    global _last_interactive_ts
+    _last_interactive_ts = time.time()
+    _dispatcher.enqueue_slider("set_volumen", lambda: xiaomi_volumen(pct, escala_porcentaje=True))
+
+
+def despachar_brillo(pct: int) -> None:
+    """Encola un ajuste de brillo en el slot coalesced P1."""
+    global _last_interactive_ts
+    _last_interactive_ts = time.time()
+    v_xm = max(5, min(100, int(pct)))
+    br_xm = max(12, round(v_xm * 255 / 100.0))
+
+    def _apply() -> None:
+        res = ejecutar_adb_xiaomi(
+            f"settings put global picture_backlight {v_xm}; "
+            f"settings put system screen_brightness {br_xm}"
+        )
+        if res is not None and res.returncode == 0:
+            _info_cache["backlight"] = v_xm
+            _notificar_estado()
+
+    _dispatcher.enqueue_slider("set_brillo", _apply)
+
+
+def sanear_ajustes_xiaomi_si_necesario() -> None:
     """Repara ajustes heredados que dejan el panel negro o desincronizan el mando físico."""
     global _adb_saneado
     if _adb_saneado:
@@ -116,12 +387,12 @@ def sanear_ajustes_xiaomi_si_necesario():
 
 
 def encender_xiaomi() -> bool:
-    """Despierta la Xiaomi TV con KEYCODE_WAKEUP y garantiza brillo/energía limpios para el mando físico."""
+    """Despierta la Xiaomi TV con KEYCODE_WAKEUP y garantiza brillo/energía limpios."""
     global _wol_ts, _adb_saneado
     _wol_ts = time.time()
     ip = discovery.resolver_ip_xiaomi()
     print(f"{Color.CYAN}[*] Despertando Xiaomi TV ({ip})...{Color.END}")
-    enviar_wol(MAC_XIAOMI)
+    enviar_wol(MAC_XIAOMI, ip_destino=ip)
 
     if not discovery.puerto_abierto(ip, 5555, timeout=0.3):
         esperar_xiaomi(timeout=6.0)
@@ -130,7 +401,6 @@ def encender_xiaomi() -> bool:
         print(f"{Color.YELLOW}[!] Xiaomi TV ({ip}): ADB aún no disponible tras WoL.{Color.END}")
         return False
 
-    # Restaurar políticas limpias y brillo si quedó bloqueado en 0; usar KEYCODE_WAKEUP (no HOME forzado)
     cmd = (
         "settings put global stay_on_while_plugged_in 0; "
         "P=$(settings get global picture_backlight 2>/dev/null); "
@@ -138,7 +408,7 @@ def encender_xiaomi() -> bool:
         "B=$(settings get system screen_brightness 2>/dev/null); "
         "[ \"$B\" = \"0\" ] || [ \"$B\" = \"null\" ] && settings put system screen_brightness 128; "
         "V=$(settings get system volume_music_speaker 2>/dev/null); "
-        "[ \"$V\" = \"0\" ] && cmd media_session volume --stream 3 --set 5 >/dev/null 2>&1; "
+        "[ \"$V\" = \"0\" ] && cmd media_session volume --stream 3 --set 10 >/dev/null 2>&1; "
         "input keyevent 224"
     )
     ejecutar_adb_xiaomi(cmd, timeout=3.0)
@@ -161,42 +431,22 @@ def _comando_sleep_seguro() -> str:
 
 
 def programar_temporizador_xiaomi(minutos: float = 90.0):
-    """Lanza un proceso en segundo plano en el Mac para suspender la Xiaomi de forma fiable."""
-    cancelar_temporizador_xiaomi(silencioso=True)
-    segundos = max(1, int(minutos * 60))
-    cmd = (
-        f"nohup bash -c 'sleep {segundos} && {sys.executable} -c \""
-        f"import sys; sys.path.insert(0, \\\"{ROOT_DIR}\\\"); "
-        f"from mando_tv.xiaomi import apagar_xiaomi_si_despierta; apagar_xiaomi_si_despierta()\"' "
-        f"</dev/null >/dev/null 2>&1 & echo $!"
-    )
-    try:
-        pid = subprocess.check_output(cmd, shell=True, text=True).strip()
-        with open(TIMER_FILE_XIAOMI_META, "w", encoding="utf-8") as f:
-            f.write(f"{pid}:{segundos}:{int(time.time())}")
-    except Exception as e:
-        print(f"{Color.RED}[!] Error programando timer Xiaomi: {e}{Color.END}")
+    """Programa el temporizador interno persistido para suspender la Xiaomi."""
+    timers.programar_timer("xiaomi", minutos, apagar_xiaomi_si_despierta)
 
 
 def cancelar_temporizador_xiaomi(silencioso: bool = False):
-    if os.path.exists(TIMER_FILE_XIAOMI_META):
-        try:
-            with open(TIMER_FILE_XIAOMI_META, "r", encoding="utf-8") as f:
-                contenido = f.read().strip()
-            pid = contenido.split(":")[0] if ":" in contenido else ""
-            if pid.isdigit():
-                subprocess.run(f"pkill -P {pid} 2>/dev/null; kill -9 {pid} 2>/dev/null", shell=True)
-            os.remove(TIMER_FILE_XIAOMI_META)
-            if not silencioso:
-                print(f"{Color.GREEN}[✓] Xiaomi TV: Temporizador de apagado cancelado.{Color.END}")
-        except Exception:
-            pass
-    elif not silencioso:
-        print(f"{Color.CYAN}[*] Xiaomi TV: No había temporizadores activos.{Color.END}")
+    had = timers.cancelar_timer("xiaomi")
+    if not silencioso:
+        if had:
+            print(f"{Color.GREEN}[✓] Xiaomi TV: Temporizador de apagado cancelado.{Color.END}")
+        else:
+            print(f"{Color.CYAN}[*] Xiaomi TV: No había temporizadores activos.{Color.END}")
 
 
 def apagar_xiaomi_si_despierta():
     """Ejecutado al vencer el temporizador: suspende la Xiaomi solo si está despierta."""
+    timers.cancelar_timer("xiaomi")
     if os.path.exists(TIMER_FILE_XIAOMI_META):
         try:
             os.remove(TIMER_FILE_XIAOMI_META)
@@ -205,7 +455,7 @@ def apagar_xiaomi_si_despierta():
     ip = discovery.resolver_ip_xiaomi()
     if not discovery.puerto_abierto(ip, 5555, timeout=0.5):
         return
-    cmd = f'dumpsys power | grep -q "mWakefulness=Awake" && ({_comando_sleep_seguro()})'
+    cmd = f'dumpsys power | grep -qE "mWakefulness=(Awake|Dreaming)" && ({_comando_sleep_seguro()})'
     ejecutar_adb_xiaomi(cmd, timeout=4.0)
 
 
@@ -215,11 +465,6 @@ def apagar_xiaomi(forzar_apagado_total: bool = False):
     _wol_ts = 0.0
     print(f"{Color.CYAN}[*] Suspendiendo Xiaomi TV (KEYCODE_SLEEP compatible con mando físico)...{Color.END}")
     cancelar_temporizador_xiaomi(silencioso=True)
-    # 1. Pausar reproducción sin alternar (dispatch pause en vez de toggle 85).
-    # 2. Dejar stay_on_while_plugged_in=0 para que el mando físico mantenga sincronía real Awake/Asleep.
-    # 3. Garantizar backlight/brightness > 0 antes de dormir para que al despertar con el mando físico
-    #    la pantalla vuelva iluminada y nunca se quede en negro.
-    # 4. Evitar keyevent 164 (Mute toggle) y poner a dormir con KEYCODE_SLEEP (223, idempotente).
     ejecutar_adb_xiaomi(_comando_sleep_seguro(), timeout=3.0)
     print(f"{Color.GREEN}[✓] Xiaomi TV: Suspendida limpiamente (lista para despertar con el mando físico).{Color.END}")
 
@@ -287,13 +532,22 @@ def xiaomi_fast_forward():
 
 
 def xiaomi_volumen(nivel: int, escala_porcentaje: bool = False):
+    global _vol_min, _vol_max
+    max_v = _vol_max if _vol_max > 0 else 100
+    min_v = _vol_min
     if escala_porcentaje:
         pct = max(0, min(100, int(nivel)))
-        nivel_android = max(0, min(15, round(pct * 15 / 100)))
+        nivel_android = max(min_v, min(max_v, round((pct * max_v) / 100.0)))
     else:
-        nivel_android = max(0, min(15, int(nivel)))
-    ejecutar_adb_xiaomi(f"cmd media_session volume --show --stream 3 --set {nivel_android}")
-    print(f"{Color.GREEN}[✓] Xiaomi TV: Volumen ajustado a {nivel_android}/15.{Color.END}")
+        nivel_android = max(min_v, min(max_v, int(nivel)))
+    res = ejecutar_adb_xiaomi(f"cmd media_session volume --show --stream 3 --set {nivel_android}")
+    vol_pct = max(0, min(100, round((nivel_android * 100.0) / max_v))) if max_v > 0 else nivel_android
+    if res is not None and res.returncode == 0:
+        _info_cache["volume"] = vol_pct
+        _info_cache["volume_raw"] = nivel_android
+        _info_cache["volume_max"] = max_v
+        _notificar_estado()
+    print(f"{Color.GREEN}[✓] Xiaomi TV: Volumen ajustado a {nivel_android}/{max_v} ({vol_pct}%).{Color.END}")
 
 
 def xiaomi_mute():
@@ -301,84 +555,184 @@ def xiaomi_mute():
     print(f"{Color.GREEN}[✓] Xiaomi TV: Mute conmutado.{Color.END}")
 
 
+def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
+    """Parsea salida combinada de dumpsys power + dumpsys audio STREAM_MUSIC + settings."""
+    global _vol_min, _vol_max
+    wake_state = ""
+    display_state = ""
+    vol = 0
+    vol_raw = 0
+    vol_max = _vol_max
+    vol_min = _vol_min
+    muted = False
+    audio_device = _info_cache.get("audio_device", "speaker")
+    backlight = 0
+    raw_pic_backlight: Optional[int] = None
+    leyo_brillo = False
+    leyo_audio_dumpsys = False
+    legacy_vol_raw: Optional[int] = None
+
+    for line in (stdout or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        low = s.lower()
+        if "mwakefulness=" in low:
+            if "awake" in low:
+                wake_state = "awake"
+            elif "dreaming" in low:
+                wake_state = "dreaming"
+            elif "asleep" in low or "dozing" in low:
+                wake_state = "asleep"
+        elif "display power:" in low or "state=" in low:
+            if "state=on" in low:
+                display_state = "on"
+            elif "state=off" in low:
+                display_state = "off"
+        elif s.startswith("Muted:") and "Internally" not in s:
+            muted = "true" in low
+            leyo_audio_dumpsys = True
+        elif s.startswith("Min:"):
+            m = re.search(r"Min:\s*(\d+)", s)
+            if m:
+                vol_min = int(m.group(1))
+                _vol_min = vol_min
+        elif s.startswith("Max:"):
+            m = re.search(r"Max:\s*(\d+)", s)
+            if m:
+                parsed_max = int(m.group(1))
+                if parsed_max > 0:
+                    vol_max = parsed_max
+                    _vol_max = parsed_max
+                    leyo_audio_dumpsys = True
+        elif s.startswith("streamVolume:"):
+            m = re.search(r"streamVolume:\s*(\d+)", s)
+            if m:
+                vol_raw = int(m.group(1))
+                leyo_audio_dumpsys = True
+        elif s.startswith("Devices:"):
+            audio_device = s.split(":", 1)[1].strip() or audio_device
+        elif s.startswith("P:"):
+            raw = s[2:].strip()
+            if raw.isdigit():
+                raw_pic_backlight = max(0, min(100, int(raw)))
+                leyo_brillo = True
+        elif s.startswith("B:"):
+            raw = s[2:].strip()
+            if raw.isdigit():
+                backlight = min(100, max(0, round((int(raw) / 255.0) * 100.0)))
+                leyo_brillo = True
+        elif s.startswith("V:"):
+            raw = s[2:].strip()
+            if raw.isdigit():
+                legacy_vol_raw = int(raw)
+
+    if raw_pic_backlight is not None:
+        backlight = raw_pic_backlight
+
+    if leyo_audio_dumpsys and vol_max > 0:
+        vol = max(0, min(100, round((vol_raw * 100.0) / vol_max)))
+    elif legacy_vol_raw is not None:
+        vol_raw = legacy_vol_raw
+        denom = float(vol_max) if vol_max > 0 else 100.0
+        vol = max(0, min(100, round((legacy_vol_raw / denom) * 100.0)))
+
+    if wake_state == "asleep" or display_state == "off":
+        awake = False
+    elif wake_state == "dreaming":
+        awake = (display_state != "off")
+    else:
+        awake = True
+
+    is_on = awake and (backlight > 0 if leyo_brillo else True)
+    return {
+        "is_on": is_on,
+        "volume": vol if is_on else 0,
+        "volume_raw": vol_raw if is_on else 0,
+        "volume_max": vol_max,
+        "muted": muted if is_on else False,
+        "audio_device": audio_device,
+        "backlight": backlight if is_on else 0,
+    }
+
+
 def estado_y_info_xiaomi() -> Dict[str, Any]:
-    """Devuelve estado real (on/booting/standby), volumen y retroiluminación con caché TTL."""
+    """Devuelve estado real (on/booting/standby), volumen dinámico y retroiluminación."""
     global _info_cache, _info_cache_ts
     ahora = time.time()
-    if ahora - _info_cache_ts < INFO_CACHE_TTL:
+    if ahora - _info_cache_ts < INFO_CACHE_TTL and _info_cache_ts > 0:
+        return dict(_info_cache)
+    if (ahora - _last_interactive_ts < 1.2) and _info_cache.get("state") == "on":
         return dict(_info_cache)
 
     ip = discovery.resolver_ip_xiaomi()
     if not discovery.puerto_abierto(ip, 5555, timeout=0.2):
         st = "booting" if (ahora - _wol_ts < BOOT_SEGUNDOS) else "standby"
-        _info_cache = {"state": st, "online": False, "volume": 0, "backlight": 0}
-        _info_cache_ts = ahora
+        _info_cache = {
+            "state": st,
+            "online": False,
+            "volume": 0,
+            "volume_raw": 0,
+            "volume_max": _vol_max,
+            "muted": False,
+            "audio_device": _info_cache.get("audio_device", "speaker"),
+            "backlight": 0,
+        }
+        _info_cache_ts = ahora - (INFO_CACHE_TTL - INFO_NEG_TTL)
         return dict(_info_cache)
 
     sanear_ajustes_xiaomi_si_necesario()
 
-    vol = 0
-    backlight = 0
-    awake = True
-    adb_ok = False
-    leyo_brillo = False
     cmd_estado = (
-        'dumpsys power | grep -m1 -E "mWakefulness=|Display Power: state="; '
+        'dumpsys power | grep -E "mWakefulness=|Display Power: state=" | head -n 4; '
+        'echo "---AUDIO---"; '
+        'dumpsys audio | awk \'/- STREAM_MUSIC:/{f=1;print;next} f && /^- STREAM_/{exit} f{print}\'; '
+        'echo "---PIC---"; '
         'echo "P:$(settings get global picture_backlight 2>/dev/null)"; '
-        'echo "B:$(settings get system screen_brightness 2>/dev/null)"; '
-        'echo "V:$(settings get system volume_music_speaker 2>/dev/null)"'
+        'echo "B:$(settings get system screen_brightness 2>/dev/null)"'
     )
+    res = None
+    adb_ok = False
     try:
-        res = ejecutar_adb_xiaomi(cmd_estado, timeout=1.5, invalidar_cache=False)
+        res = ejecutar_adb_xiaomi(cmd_estado, timeout=2.0, invalidar_cache=False)
         if not res or res.returncode != 0 or not (res.stdout or "").strip():
-            # Si ADB cayó tras inactividad pero el puerto 5555 sigue abierto, reconectar y reintentar una vez
             if conectar_adb_xiaomi():
-                res = ejecutar_adb_xiaomi(cmd_estado, timeout=1.5, invalidar_cache=False)
-        raw_pic_backlight: Optional[int] = None
+                res = ejecutar_adb_xiaomi(cmd_estado, timeout=2.0, invalidar_cache=False)
         if res and res.stdout and res.stdout.strip():
             adb_ok = True
-            for line in res.stdout.splitlines():
-                line = line.strip()
-                if "mWakefulness=" in line or "Display Power:" in line:
-                    low = line.lower()
-                    if any(w in low for w in ("asleep", "dozing", "dreaming", "state=off")):
-                        awake = False
-                elif line.startswith("P:"):
-                    raw = line[2:].strip()
-                    if raw.isdigit():
-                        raw_pic_backlight = max(0, min(100, int(raw)))
-                        leyo_brillo = True
-                elif line.startswith("B:"):
-                    raw = line[2:].strip()
-                    if raw.isdigit():
-                        backlight = min(100, max(0, round((int(raw) / 255.0) * 100)))
-                        leyo_brillo = True
-                elif line.startswith("V:"):
-                    raw = line[2:].strip()
-                    if raw.isdigit():
-                        vol = min(100, max(0, round((int(raw) / 15.0) * 100)))
-        if raw_pic_backlight is not None:
-            backlight = raw_pic_backlight
     except Exception:
         pass
 
     if not adb_ok:
-        # El puerto 5555 está abierto pero ADB falló transitoriamente: no marcar OFF falsamente
         if _info_cache.get("state") == "on":
             _info_cache_ts = time.time() - INFO_CACHE_TTL + 1.0
             return dict(_info_cache)
         st = "booting" if (ahora - _wol_ts < BOOT_SEGUNDOS) else "standby"
-        _info_cache = {"state": st, "online": False, "volume": 0, "backlight": 0}
+        _info_cache = {
+            "state": st,
+            "online": False,
+            "volume": 0,
+            "volume_raw": 0,
+            "volume_max": _vol_max,
+            "muted": False,
+            "audio_device": _info_cache.get("audio_device", "speaker"),
+            "backlight": 0,
+        }
         _info_cache_ts = time.time() - INFO_CACHE_TTL + 1.0
         return dict(_info_cache)
 
-    is_on = awake and (backlight > 0 if leyo_brillo else True)
+    parsed = _parsear_estado_xiaomi(res.stdout)
+    is_on = parsed["is_on"]
     state = "on" if is_on else ("booting" if (ahora - _wol_ts < BOOT_SEGUNDOS) else "standby")
     _info_cache = {
         "state": state,
         "online": is_on,
-        "volume": vol if is_on else 0,
-        "backlight": backlight if is_on else 0,
+        "volume": parsed["volume"],
+        "volume_raw": parsed["volume_raw"],
+        "volume_max": parsed["volume_max"],
+        "muted": parsed["muted"],
+        "audio_device": parsed["audio_device"],
+        "backlight": parsed["backlight"],
     }
     _info_cache_ts = time.time()
     return dict(_info_cache)
@@ -387,4 +741,9 @@ def estado_y_info_xiaomi() -> Dict[str, Any]:
 def obtener_info_xiaomi() -> dict:
     """Lee retroiluminación y volumen actuales de la Xiaomi vía ADB (compatibilidad)."""
     info = estado_y_info_xiaomi()
-    return {"volume": info["volume"], "backlight": info["backlight"]}
+    return {
+        "volume": info["volume"],
+        "backlight": info["backlight"],
+        "volume_max": info.get("volume_max", _vol_max),
+        "muted": info.get("muted", False),
+    }

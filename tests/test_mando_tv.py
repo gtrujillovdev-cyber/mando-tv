@@ -1,8 +1,10 @@
-"""Pruebas unitarias para mando-tv (Xiaomi ADB, Discovery, Streaming y Server)."""
+"""Pruebas unitarias para mando-tv (Xiaomi, LG, Discovery, Streaming, Timers, Acestream y Server)."""
+import asyncio
 import io
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -11,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mando_tv import discovery, server, streaming, timers, xiaomi
+from mando_tv import acestream, discovery, guest_tunnel, lg, metrics, server, siri_nl, streaming, timers, xiaomi
 
 
 class TestXiaomiControl(unittest.TestCase):
@@ -20,6 +22,9 @@ class TestXiaomiControl(unittest.TestCase):
         xiaomi._adb_conectado = True
         xiaomi._adb_saneado = False
         xiaomi._wol_ts = 0.0
+        xiaomi._last_interactive_ts = 0.0
+        xiaomi._vol_min = 0
+        xiaomi._vol_max = 100
 
     def test_apagar_xiaomi_restores_backlight_and_uses_keycode_sleep(self):
         with patch.object(xiaomi, "cancelar_temporizador_xiaomi"), \
@@ -49,51 +54,63 @@ class TestXiaomiControl(unittest.TestCase):
         self.assertIn("picture_backlight 50", cmd)
         self.assertIn("screen_brightness 128", cmd)
 
-    def test_timer_xiaomi_runs_locally_on_host_without_adb(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            meta = str(Path(tmp) / "xm.meta")
-            with patch.object(xiaomi, "TIMER_FILE_XIAOMI_META", meta), \
-                 patch.object(xiaomi, "cancelar_temporizador_xiaomi"), \
-                 patch("subprocess.check_output", return_value="43210\n") as mock_co:
-                xiaomi.programar_temporizador_xiaomi(45.0)
-            cmd = mock_co.call_args[0][0]
-            self.assertIn("sleep 2700", cmd)
-            self.assertIn("apagar_xiaomi_si_despierta", cmd)
-            with open(meta, "r", encoding="utf-8") as f:
-                parts = f.read().strip().split(":")
-            self.assertEqual(parts[0], "43210")
-            self.assertEqual(parts[1], "2700")
-            with patch.object(timers, "TIMER_FILE_XIAOMI_META", meta):
-                restante = timers.obtener_tiempo_restante_timer("xiaomi")
-            self.assertGreater(restante, 2690)
-            self.assertLessEqual(restante, 2700)
+    def test_parse_dumpsys_audio_max100_max15_muted_and_dreaming_states(self):
+        sample_100 = (
+            "mWakefulness=Dreaming\n"
+            "Display Power: state=ON\n"
+            "---AUDIO---\n"
+            "- STREAM_MUSIC:\n"
+            "   Muted: false\n"
+            "   Muted Internally: false\n"
+            "   Min: 0\n"
+            "   Max: 100\n"
+            "   streamVolume:12\n"
+            "   Devices: speaker\n"
+            "---PIC---\n"
+            "P:80\nB:200\n"
+        )
+        p100 = xiaomi._parsear_estado_xiaomi(sample_100)
+        self.assertTrue(p100["is_on"])
+        self.assertEqual(p100["volume"], 12)
+        self.assertEqual(p100["volume_max"], 100)
+        self.assertFalse(p100["muted"])
+        self.assertEqual(p100["backlight"], 80)
 
-    def test_apagar_xiaomi_si_despierta_uses_safe_sleep_and_cleans_meta(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            meta = Path(tmp) / "xm.meta"
-            meta.write_text("43210:2700:1000", encoding="utf-8")
-            with patch.object(xiaomi, "TIMER_FILE_XIAOMI_META", str(meta)), \
-                 patch.object(discovery, "resolver_ip_xiaomi", return_value="192.168.1.172"), \
-                 patch.object(discovery, "puerto_abierto", return_value=True), \
-                 patch.object(xiaomi, "ejecutar_adb_xiaomi") as mock_adb:
-                xiaomi.apagar_xiaomi_si_despierta()
-            self.assertFalse(meta.exists())
-            mock_adb.assert_called_once()
-            cmd = mock_adb.call_args[0][0]
-            self.assertIn("mWakefulness=Awake", cmd)
-            self.assertIn("input keyevent 223", cmd)
-            self.assertNotIn("keyevent 26", cmd)
+        sample_15_muted = (
+            "mWakefulness=Awake\n"
+            "Display Power: state=ON\n"
+            "---AUDIO---\n"
+            "- STREAM_MUSIC:\n"
+            "   Muted: true\n"
+            "   Min: 0\n"
+            "   Max: 15\n"
+            "   streamVolume:8\n"
+            "   Devices: hdmi\n"
+            "---PIC---\n"
+            "P:50\n"
+        )
+        p15 = xiaomi._parsear_estado_xiaomi(sample_15_muted)
+        self.assertTrue(p15["is_on"])
+        self.assertEqual(p15["volume"], 53)
+        self.assertEqual(p15["volume_max"], 15)
+        self.assertTrue(p15["muted"])
+        self.assertEqual(p15["audio_device"], "hdmi")
 
-    def test_cancelar_temporizador_xiaomi_kills_local_pid_without_adb(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            meta = Path(tmp) / "xm.meta"
-            meta.write_text("99999:2700:1000", encoding="utf-8")
-            with patch.object(xiaomi, "TIMER_FILE_XIAOMI_META", str(meta)), \
-                 patch("subprocess.run") as mock_run:
-                xiaomi.cancelar_temporizador_xiaomi(silencioso=True)
-            self.assertFalse(meta.exists())
-            mock_run.assert_called_once()
-            self.assertIn("kill -9 99999", mock_run.call_args[0][0])
+        sample_asleep = "mWakefulness=Asleep\nDisplay Power: state=OFF\nP:50\n"
+        p_off = xiaomi._parsear_estado_xiaomi(sample_asleep)
+        self.assertFalse(p_off["is_on"])
+
+    def test_xiaomi_volumen_dynamic_scaling_100_and_15(self):
+        xiaomi._vol_min = 0
+        xiaomi._vol_max = 100
+        with patch.object(xiaomi, "ejecutar_adb_xiaomi", return_value=MagicMock(returncode=0)) as mock_adb:
+            xiaomi.xiaomi_volumen(50, escala_porcentaje=True)
+        self.assertIn("--set 50", mock_adb.call_args[0][0])
+
+        xiaomi._vol_max = 15
+        with patch.object(xiaomi, "ejecutar_adb_xiaomi", return_value=MagicMock(returncode=0)) as mock_adb:
+            xiaomi.xiaomi_volumen(50, escala_porcentaje=True)
+        self.assertIn("--set 8", mock_adb.call_args[0][0])
 
     def test_estado_xiaomi_asleep_or_zero_backlight_reports_standby(self):
         fake_res = MagicMock(returncode=0, stdout="mWakefulness=Asleep\nP:50\nB:128\nV:5\n")
@@ -114,7 +131,116 @@ class TestXiaomiControl(unittest.TestCase):
         self.assertEqual(info2["state"], "standby")
 
 
-class TestDiscoveryAndStreaming(unittest.TestCase):
+class TestLgControl(unittest.TestCase):
+    def setUp(self):
+        lg._lg_paused = False
+        lg._anti_tdt_last_ts = 0.0
+
+    def test_parsear_volumen_lg_tv_speaker_and_arc_minus_one(self):
+        ok_payload = {
+            "volumeStatus": {
+                "volume": 14,
+                "maxVolume": 100,
+                "muteStatus": True,
+                "adjustVolume": True,
+                "soundOutput": "tv_speaker",
+            }
+        }
+        parsed = lg._parsear_volumen_lg(ok_payload)
+        self.assertEqual(parsed["volume"], 14)
+        self.assertEqual(parsed["vol_max"], 100)
+        self.assertTrue(parsed["vol_supported"])
+        self.assertTrue(parsed["muted"])
+        self.assertEqual(parsed["soundOutput"], "tv_speaker")
+
+        arc_payload = {
+            "volumeStatus": {
+                "volume": -1,
+                "maxVolume": 100,
+                "muteStatus": False,
+                "adjustVolume": False,
+                "soundOutput": "external_arc",
+            }
+        }
+        parsed_arc = lg._parsear_volumen_lg(arc_payload)
+        self.assertIsNone(parsed_arc["volume"])
+        self.assertFalse(parsed_arc["vol_supported"])
+        self.assertEqual(parsed_arc["soundOutput"], "external_arc")
+
+    def test_guardar_client_key_persists_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "lg.json"
+            cfg_file.write_text(json.dumps({"ip": "192.168.1.171", "client_key": ""}), encoding="utf-8")
+            with patch.object(lg, "LG_CONFIG_PATH", str(cfg_file)):
+                lg._guardar_client_key("192.168.1.251", "abc-secret-key")
+            saved = json.loads(cfg_file.read_text(encoding="utf-8"))
+            self.assertEqual(saved["ip"], "192.168.1.251")
+            self.assertEqual(saved["client_key"], "abc-secret-key")
+
+    def test_redirigir_si_tdt_deduplicates_within_cooldown(self):
+        with patch.object(discovery, "resolver_ip_lg", return_value="192.168.1.251"), \
+             patch.object(lg, "puerto_abierto", return_value=True), \
+             patch("time.sleep"), \
+             patch.object(lg, "run_lg", side_effect=["com.webos.app.livetv", True]) as mock_run:
+            first = lg.redirigir_si_tdt()
+            second = lg.redirigir_si_tdt()
+        self.assertTrue(first)
+        self.assertTrue(second)
+        self.assertEqual(mock_run.call_count, 2)
+
+    def test_lg_play_pause_toggles_between_pause_and_play(self):
+        calls = []
+
+        async def fake_req(uri, payload=None, timeout=3.0):
+            calls.append(uri)
+            return {"type": "response", "payload": {"returnValue": True}}
+
+        async def run_both():
+            with patch.object(lg._sesion, "req", side_effect=fake_req):
+                await lg._ejecutar("play_pause", {})
+                await lg._ejecutar("play_pause", {})
+
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(run_both())
+        finally:
+            loop.close()
+
+        self.assertEqual(calls, ["ssap://media.controls/pause", "ssap://media.controls/play"])
+
+
+class TestTimersScheduler(unittest.TestCase):
+    def test_internal_timer_programar_restante_cancelar_and_restaurar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = str(Path(tmp) / "timer_xiaomi.json")
+            legacy_path = str(Path(tmp) / "legacy_xm.meta")
+            fired = []
+            with patch.dict(timers.TIMER_JSON_FILES, {"xiaomi": json_path}), \
+                 patch.dict(timers._LEGACY_FILES, {"xiaomi": legacy_path}):
+                timers.cancelar_timer("xiaomi")
+                secs = timers.programar_timer("xiaomi", 10.0, lambda: fired.append(True))
+                self.assertEqual(secs, 600)
+                rem = timers.obtener_tiempo_restante_timer("xiaomi")
+                self.assertGreater(rem, 595)
+                self.assertLessEqual(rem, 600)
+                self.assertTrue(Path(json_path).exists())
+
+                # Simular reinicio limpiando solo memoria y restaurando desde disco
+                with timers._lock:
+                    prev = timers._active_timers.pop("xiaomi", None)
+                    if prev:
+                        prev.cancel()
+                    timers._active_meta.clear()
+                timers.restaurar_timers({"xiaomi": lambda: fired.append("restored")})
+                self.assertGreater(timers.obtener_tiempo_restante_timer("xiaomi"), 590)
+
+                had = timers.cancelar_timer("xiaomi")
+                self.assertTrue(had)
+                self.assertEqual(timers.obtener_tiempo_restante_timer("xiaomi"), 0)
+                self.assertFalse(Path(json_path).exists())
+
+
+class TestDiscoveryStreamingAndAcestream(unittest.TestCase):
     def test_elegir_ip_por_mac_filters_foreign_devices(self):
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
             chosen = discovery._elegir_ip_por_mac(["192.168.1.50", "192.168.1.172"], "50:e4:78:af:b2:e7")
@@ -123,6 +249,9 @@ class TestDiscoveryAndStreaming(unittest.TestCase):
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
             none_chosen = discovery._elegir_ip_por_mac(["192.168.1.50"], "50:e4:78:af:b2:e7")
         self.assertIsNone(none_chosen)
+
+        with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=[]):
+            self.assertIsNone(discovery._elegir_ip_por_mac(["192.168.1.50"], "50:e4:78:af:b2:e7"))
 
     def test_streaming_does_not_hijack_youtube_searches(self):
         es_tv, dial, plat, _ = streaming.resolver_canal_o_plataforma("discovery", "youtube")
@@ -140,15 +269,39 @@ class TestDiscoveryAndStreaming(unittest.TestCase):
         self.assertEqual(dial3, "68")
         self.assertEqual(plat3, "movistar")
 
-    def test_cmd_lanzar_xiaomi_uses_deeplink_search(self):
+    def test_cmd_lanzar_xiaomi_uses_deeplink_search_and_package(self):
         cmd = streaming._cmd_lanzar_xiaomi("smarttube", "lofi chill")
         self.assertIn("android.intent.action.VIEW", cmd)
         self.assertIn("search_query=lofi+chill", cmd)
-        self.assertIn("org.smarttube.stable", cmd)
+        self.assertIn("-p org.smarttube.stable", cmd)
+
+    def test_streaming_max_hbo_deeplink(self):
+        cmd = streaming._cmd_lanzar_xiaomi("max", "the last of us")
+        self.assertIn("com.wbd.stream", cmd)
+        self.assertIn("play.max.com/search", cmd)
+
+    def test_acestream_restarts_proxy_when_hash_changes(self):
+        acestream._current_ace_hash = "a" * 40
+        new_hash = "b" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            hls_dir = Path(tmp)
+            (hls_dir / "stream.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
+            fake_proc = MagicMock()
+            fake_proc.poll.return_value = None
+            with patch.object(acestream, "HLS_DIR", hls_dir), \
+                 patch.object(acestream, "engine_running", return_value=True), \
+                 patch.object(acestream, "proxy_running", return_value=True), \
+                 patch.object(acestream, "proxy_start", return_value=True) as mock_proxy_start, \
+                 patch("subprocess.Popen", return_value=fake_proc), \
+                 patch("subprocess.run"), \
+                 patch("time.sleep"):
+                url = acestream.hls_start(new_hash)
+            mock_proxy_start.assert_called_once_with(new_hash)
+            self.assertIsNotNone(url)
 
 
 class TestServerResilience(unittest.TestCase):
-    def _call_do_get(self, path: str):
+    def _call_do_get_raw(self, path: str) -> str:
         handler = server.MandoHandler.__new__(server.MandoHandler)
         handler.path = path
         handler.headers = {"Host": "localhost:8899"}
@@ -158,7 +311,40 @@ class TestServerResilience(unittest.TestCase):
         handler.send_header = MagicMock()
         handler.end_headers = MagicMock()
         handler.do_GET()
+        return out.getvalue().decode("utf-8")
+
+    def _call_do_get(self, path: str):
+        return json.loads(self._call_do_get_raw(path))
+
+    def _call_do_post(self, path: str, body_dict: dict):
+        body = json.dumps(body_dict).encode("utf-8")
+        handler = server.MandoHandler.__new__(server.MandoHandler)
+        handler.path = path
+        handler.headers = {
+            "Host": "localhost:8899",
+            "Content-Type": "application/json",
+            "Content-Length": str(len(body)),
+        }
+        handler.rfile = io.BytesIO(body)
+        out = io.BytesIO()
+        handler.wfile = out
+        handler.send_response = MagicMock()
+        handler.send_header = MagicMock()
+        handler.end_headers = MagicMock()
+        handler.do_POST()
         return json.loads(out.getvalue().decode("utf-8"))
+
+    def test_protocol_version_is_http_1_1(self):
+        self.assertEqual(server.MandoHandler.protocol_version, "HTTP/1.1")
+
+    def test_api_health_returns_metrics_without_network(self):
+        metrics.reset_metrics()
+        metrics.record_op("lg", "tecla", 0.5, 14.0, True)
+        data = self._call_do_get("/api/health")
+        self.assertTrue(data["ok"])
+        self.assertIn("uptime_s", data)
+        self.assertEqual(data["devices"]["lg"]["ok"], 1)
+        self.assertEqual(data["devices"]["lg"]["p50_ms"], 14.0)
 
     def test_api_status_handles_worker_timeout_without_crashing(self):
         server._cache_status = b""
@@ -174,7 +360,12 @@ class TestServerResilience(unittest.TestCase):
         self.assertEqual(data["xiaomi_state"], "standby")
         self.assertEqual(data["server_ip"], "192.168.1.158")
 
-    def test_api_action_rejects_lg_only_commands_on_xiaomi(self):
+    def test_api_action_post_and_rejects_lg_only_commands_on_xiaomi(self):
+        with patch.object(server.MandoHandler, "ejecutar_comando"):
+            res = self._call_do_post("/api/action", {"cmd": "up", "target": "lg", "val": "0"})
+        self.assertTrue(res["ok"])
+        self.assertIn("Arriba", res["mensaje"])
+
         data = self._call_do_get("/api/action?cmd=solo_audio&target=xiaomi")
         self.assertFalse(data["ok"])
         self.assertIn("LG", data["mensaje"])
@@ -189,7 +380,16 @@ class TestServerResilience(unittest.TestCase):
         self.assertIn("Sin temp.", d0["mensaje"])
 
     def test_estado_xiaomi_transient_adb_error_preserves_on_state(self):
-        xiaomi._info_cache = {"state": "on", "online": True, "volume": 40, "backlight": 60}
+        xiaomi._info_cache = {
+            "state": "on",
+            "online": True,
+            "volume": 40,
+            "volume_raw": 40,
+            "volume_max": 100,
+            "muted": False,
+            "audio_device": "speaker",
+            "backlight": 60,
+        }
         xiaomi._info_cache_ts = 0.0
         xiaomi._adb_saneado = True
         with patch.object(discovery, "resolver_ip_xiaomi", return_value="192.168.1.172"), \
@@ -200,10 +400,232 @@ class TestServerResilience(unittest.TestCase):
         self.assertEqual(info["state"], "on")
         self.assertTrue(info["online"])
 
-    def test_streaming_max_hbo_deeplink(self):
-        cmd = streaming._cmd_lanzar_xiaomi("max", "the last of us")
-        self.assertIn("com.wbd.stream", cmd)
-        self.assertIn("play.max.com/search", cmd)
+    def test_api_status_includes_lg_app(self):
+        server._cache_status = b""
+        server._cache_status_ts = 0.0
+        with patch.object(server, "_consultar_estado_lg", return_value={
+            "lg_online": True, "lg_state": "on", "lg_ip": "192.168.1.251",
+            "lg_vol": 10, "lg_vol_max": 100, "lg_vol_supported": True,
+            "lg_muted": False, "lg_backlight": 100, "lg_audio": "tv_speaker",
+            "lg_app": "com.telefonica.app.nux",
+        }), patch.object(server, "_consultar_estado_xiaomi", return_value={
+            "xiaomi_online": False, "xiaomi_state": "standby", "xiaomi_ip": "192.168.1.209",
+            "xiaomi_vol": 0, "xiaomi_vol_max": 100, "xiaomi_muted": False,
+            "xiaomi_audio_device": "speaker", "xiaomi_backlight": 0,
+        }), patch.object(server, "_ip_local", return_value="192.168.1.158"):
+            data = self._call_do_get("/api/status?fresh=1")
+        self.assertEqual(data["lg_app"], "com.telefonica.app.nux")
+
+    def test_web_pages_zero_cdn_and_studio_ui(self):
+        index_html = self._call_do_get_raw("/")
+        self.assertNotIn("cdn.tailwindcss.com", index_html)
+        self.assertIn("Mando", index_html)
+        for token in (
+            "volFader", "sheetApps", "sheetPicture", "sheetAce", "sheetMore", "/api/events",
+            "black-translucent", "sheet-drag-header", "sheet-body",
+            "iniciarGestosHojas", "toggleGuestTunnel", "manifest.webmanifest",
+        ):
+            self.assertIn(token, index_html)
+
+        siri_html = self._call_do_get_raw("/siri")
+        self.assertNotIn("cdn.tailwindcss.com", siri_html)
+        self.assertIn("Siri", siri_html)
+        self.assertIn("shortcutsList", siri_html)
+        self.assertIn("/api/siri/nl", siri_html)
+
+    def test_pwa_assets_routes(self):
+        manifest = self._call_do_get("/manifest.webmanifest")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["short_name"], "Mando TV")
+
+        for asset_path, expected_prefix in (
+            ("/apple-touch-icon.png", b"\x89PNG\r\n\x1a\n"),
+            ("/icon.svg", b"<svg"),
+        ):
+            h = server.MandoHandler.__new__(server.MandoHandler)
+            h.path = asset_path
+            h.headers = {"Host": "localhost:8899"}
+            out = io.BytesIO()
+            h.wfile = out
+            h.send_response = MagicMock()
+            h.send_header = MagicMock()
+            h.end_headers = MagicMock()
+            h.do_GET()
+            h.send_response.assert_called_with(200)
+            self.assertTrue(out.getvalue().startswith(expected_prefix))
+
+
+class TestGuestTunnelAndSecurity(unittest.TestCase):
+    def tearDown(self):
+        guest_tunnel.stop_tunnel()
+
+    def _raw_request(self, method: str, path: str, headers: dict, body: bytes = b""):
+        h = server.MandoHandler.__new__(server.MandoHandler)
+        h.path = path
+        h.headers = headers
+        h.rfile = io.BytesIO(body)
+        out = io.BytesIO()
+        h.wfile = out
+        h.send_response = MagicMock()
+        h.send_header = MagicMock()
+        h.end_headers = MagicMock()
+        if method == "POST":
+            h.do_POST()
+        else:
+            h.do_GET()
+        sent_headers = [call.args for call in h.send_header.call_args_list]
+        status = h.send_response.call_args[0][0] if h.send_response.called else None
+        return status, sent_headers, out.getvalue()
+
+    def test_guest_tunnel_start_validate_expiry_and_stop(self):
+        fake_proc = MagicMock()
+        fake_proc.poll.return_value = None
+        fake_proc.stdout = iter([
+            "2026-12-10T12:00:00Z INF +-----------------------------------+\n",
+            "2026-12-10T12:00:00Z INF |  https://demo-guest-test.trycloudflare.com  |\n",
+        ])
+        with patch.object(guest_tunnel, "_find_cloudflared", return_value="/opt/homebrew/bin/cloudflared"), \
+             patch("subprocess.Popen", return_value=fake_proc):
+            res = guest_tunnel.start_tunnel(8899, ttl_s=60)
+
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["active"])
+        self.assertTrue(res["url"].startswith("https://demo-guest-test.trycloudflare.com/?guest="))
+        tok = res["url"].split("?guest=", 1)[1]
+        self.assertTrue(guest_tunnel.validate_token(tok))
+        self.assertFalse(guest_tunnel.validate_token("token-invalido"))
+
+        with guest_tunnel._lock:
+            guest_tunnel._expires_at = time.time() - 1.0
+        self.assertFalse(guest_tunnel.validate_token(tok))
+        self.assertFalse(guest_tunnel.get_status()["active"])
+
+        stopped = guest_tunnel.stop_tunnel()
+        self.assertTrue(stopped["ok"])
+        self.assertFalse(stopped["active"])
+
+    def test_external_access_requires_valid_guest_token_and_blocks_admin_routes(self):
+        with patch.dict("os.environ", {"MANDO_PUBLIC_URL": "https://demo-mando.trycloudflare.com"}):
+            res = guest_tunnel.start_tunnel(8899, ttl_s=120)
+        tok = res["url"].split("?guest=", 1)[1]
+
+        # 1) Externo sin token -> 403
+        st_no_tok, _, _ = self._raw_request("GET", "/", {"Host": "demo-mando.trycloudflare.com"})
+        self.assertEqual(st_no_tok, 403)
+
+        # 2) Externo con ?guest=tok -> 200 y Set-Cookie
+        st_ok, hdrs, body = self._raw_request("GET", f"/?guest={tok}", {"Host": "demo-mando.trycloudflare.com"})
+        self.assertEqual(st_ok, 200)
+        self.assertIn(b"Mando TV", body)
+        set_cookies = [v for k, v in hdrs if k.lower() == "set-cookie"]
+        self.assertTrue(any(f"mando_guest={tok}" in c for c in set_cookies))
+
+        # 3) Externo con cookie accede a /api/status
+        with patch.object(server, "_consultar_estado_lg", return_value={
+            "lg_online": False, "lg_state": "standby", "lg_ip": "192.168.1.171",
+            "lg_vol": 0, "lg_vol_max": 100, "lg_vol_supported": True,
+            "lg_muted": False, "lg_backlight": 0, "lg_audio": "tv_speaker", "lg_app": "",
+        }), patch.object(server, "_consultar_estado_xiaomi", return_value={
+            "xiaomi_online": False, "xiaomi_state": "standby", "xiaomi_ip": "192.168.1.172",
+            "xiaomi_vol": 0, "xiaomi_vol_max": 100, "xiaomi_muted": False,
+            "xiaomi_audio_device": "speaker", "xiaomi_backlight": 0,
+        }):
+            server._cache_status = b""
+            server._cache_status_ts = 0.0
+            st_api, _, _ = self._raw_request(
+                "GET",
+                "/api/status?fresh=1",
+                {"Host": "demo-mando.trycloudflare.com", "Cookie": f"mando_guest={tok}"},
+            )
+        self.assertEqual(st_api, 200)
+
+        # 4) Rutas de administración/Siri bloqueadas desde el exterior incluso con token
+        for admin_path in ("/api/guest/tunnel", "/siri", "/api/siri?action=status", "/api/shortcut?id=mando-tele"):
+            st_adm, _, _ = self._raw_request(
+                "GET",
+                admin_path,
+                {"Host": "demo-mando.trycloudflare.com", "Cookie": f"mando_guest={tok}"},
+            )
+            self.assertEqual(st_adm, 403, f"Expected 403 for external {admin_path}")
+
+        # 5) LAN local y Tailscale directo siguen funcionando sin token
+        st_lan, _, _ = self._raw_request("GET", "/api/guest/tunnel", {"Host": "192.168.1.158:8899"})
+        self.assertEqual(st_lan, 200)
+        st_ts, _, _ = self._raw_request("GET", "/api/guest/tunnel", {"Host": "100.108.212.124:8899"})
+        self.assertEqual(st_ts, 200)
+        st_ts_dns, _, _ = self._raw_request("GET", "/api/guest/tunnel", {"Host": "mac-pro-2014.tailb2834f.ts.net"})
+        self.assertEqual(st_ts_dns, 200)
+
+        # 6) Con cabecera Tailscale-Funnel-Request se trata como externo (403 sin token)
+        st_funnel, _, _ = self._raw_request(
+            "GET",
+            "/",
+            {"Host": "mac-pro-2014.tailb2834f.ts.net", "Tailscale-Funnel-Request": "?1"},
+        )
+        self.assertEqual(st_funnel, 403)
+
+
+class TestSiriNaturalLanguage(unittest.TestCase):
+    def test_parsear_frase_siri_15_casos(self):
+        casos = [
+            ("Pon Antena 3 en el salón", ("reproducir", "lg", "movistar", "Antena 3", "")),
+            ("Pon LaLiga en el salón", ("reproducir", "lg", "movistar", "LaLiga", "")),
+            ("Pon La 1 en el cuarto", ("reproducir", "xiaomi", "movistar", "La 1", "")),
+            ("Pon Netflix en el cuarto", ("reproducir", "xiaomi", "netflix", "", "")),
+            ("Busca Stranger Things en Netflix en el salón", ("reproducir", "lg", "netflix", "stranger things", "")),
+            ("Pon música lo-fi en YouTube en el cuarto", ("reproducir", "xiaomi", "youtube", "musica lo fi", "")),
+            ("Pon Stremio en el salón", ("reproducir", "lg", "stremio", "", "")),
+            ("Pon SmartTube", ("reproducir", "xiaomi", "smarttube", "", "")),
+            ("Sube volumen salón", ("vol_up", "lg", "", "", "")),
+            ("Baja volumen cuarto", ("vol_down", "xiaomi", "", "", "")),
+            ("Volumen al 20 en el cuarto", ("volumen", "xiaomi", "", "", "20")),
+            ("Silencia el salón", ("silenciar", "lg", "", "", "")),
+            ("Audio por barra en el salón", ("audio_sharp", "lg", "", "", "")),
+            ("Modo noche 45 minutos en el salón", ("noche", "lg", "", "", "45")),
+            ("Enciende el cuarto", ("encender", "xiaomi", "", "", "")),
+            ("Apaga las dos teles", ("apagar", "ambas", "", "", "")),
+            ("Pausa la tele", ("pausa", "ambas", "", "", "")),
+            ("Estado de las teles", ("status", "ambas", "", "", "")),
+        ]
+        for frase, (act, tgt, plat, q, val) in casos:
+            res = siri_nl.parsear_frase_siri(frase)
+            self.assertEqual(res["action"], act, f"action mismatch for {frase!r}: {res}")
+            self.assertEqual(res["target"], tgt, f"target mismatch for {frase!r}: {res}")
+            self.assertEqual(res["platform"], plat, f"platform mismatch for {frase!r}: {res}")
+            self.assertEqual(res["q"], q, f"q mismatch for {frase!r}: {res}")
+            self.assertEqual(res["val"], val, f"val mismatch for {frase!r}: {res}")
+
+    def test_api_siri_nl_endpoint_and_official_13_shortcuts(self):
+        handler = server.MandoHandler.__new__(server.MandoHandler)
+        handler.path = "/api/siri/nl?text=modo%20noche%2030%20minutos%20en%20el%20salon"
+        handler.headers = {"Host": "localhost:8899"}
+        out = io.BytesIO()
+        handler.wfile = out
+        handler.send_response = MagicMock()
+        handler.send_header = MagicMock()
+        handler.end_headers = MagicMock()
+        with patch.object(server.lg, "lg_noche") as mock_noche:
+            handler.do_GET()
+        body = out.getvalue().decode("utf-8")
+        self.assertIn("30 minutos", body)
+
+        slugs = [
+            "mando-tele", "lg-on", "lg-off", "xm-on", "xm-off", "ambas-off",
+            "lg-noche", "xm-noche", "lg-sharp", "lg-volup", "lg-voldown",
+            "ambas-pausa", "ambas-status",
+        ]
+        for sid in slugs:
+            h = server.MandoHandler.__new__(server.MandoHandler)
+            h.path = f"/api/shortcut?id={sid}"
+            h.headers = {"Host": "localhost:8899"}
+            o = io.BytesIO()
+            h.wfile = o
+            h.send_response = MagicMock()
+            h.send_header = MagicMock()
+            h.end_headers = MagicMock()
+            h.do_GET()
+            h.send_response.assert_called_with(200)
+            self.assertGreater(len(o.getvalue()), 10000)
 
 
 if __name__ == "__main__":

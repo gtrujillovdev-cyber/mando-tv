@@ -27,12 +27,14 @@ _estado: Dict[str, Dict] = {
     "lg": {
         "ip": _cargar_ip_config(config.LG_CONFIG_PATH, config.IP_LG),
         "ts_ok": 0.0,
+        "ts_fail": 0.0,
         "ts_scan": 0.0,
         "puerto": 3000,
     },
     "xiaomi": {
         "ip": _cargar_ip_config(config.XIAOMI_CONFIG_PATH, config.IP_XIAOMI),
         "ts_ok": 0.0,
+        "ts_fail": 0.0,
         "ts_scan": 0.0,
         "puerto": 5555,
     },
@@ -98,6 +100,11 @@ def _ip_de_subred_base(ip_referencia: str) -> str:
     return "192.168.1."
 
 
+def broadcast_subred(ip_referencia: str = "") -> str:
+    """Devuelve la dirección broadcast /24 asociada a una IP de referencia."""
+    return _ip_de_subred_base(ip_referencia) + "255"
+
+
 def escanear_subred(puerto: int, subred_base: str = "192.168.1.", timeout: float = 0.15) -> List[str]:
     """Escanea la subred completa /24 en paralelo buscando un puerto específico."""
     ips_a_probar = [f"{subred_base}{i}" for i in range(1, 255)]
@@ -114,8 +121,6 @@ def _elegir_ip_por_mac(candidatas: List[str], mac_objetivo: str) -> Optional[str
     for ip in candidatas:
         if ip in ips_mac:
             return ip
-    if len(candidatas) == 1 and not ips_mac:
-        return candidatas[0]
     return None
 
 
@@ -161,6 +166,7 @@ def _scan_bg(nombre: str):
         with _lock:
             _actualizar_ip(nombre, elegida)
             _estado[nombre]["ts_ok"] = time.time()
+            _estado[nombre]["ts_fail"] = 0.0
 
 
 def _resolver_ip(nombre: str, forzar: bool = False) -> str:
@@ -172,10 +178,13 @@ def _resolver_ip(nombre: str, forzar: bool = False) -> str:
         puerto = st["puerto"]
         if not forzar and (ahora - st["ts_ok"] < 20.0):
             return ip_actual
+        if not forzar and (ahora - st["ts_fail"] < 10.0):
+            return ip_actual
 
     if not forzar and puerto_abierto(ip_actual, puerto, timeout=0.15):
         with _lock:
             _estado[nombre]["ts_ok"] = time.time()
+            _estado[nombre]["ts_fail"] = 0.0
         return ip_actual
 
     for ip in obtener_ips_arp_por_mac(mac):
@@ -183,6 +192,7 @@ def _resolver_ip(nombre: str, forzar: bool = False) -> str:
             with _lock:
                 _actualizar_ip(nombre, ip)
                 _estado[nombre]["ts_ok"] = time.time()
+                _estado[nombre]["ts_fail"] = 0.0
             return ip
 
     if forzar:
@@ -193,11 +203,13 @@ def _resolver_ip(nombre: str, forzar: bool = False) -> str:
             with _lock:
                 _actualizar_ip(nombre, elegida)
                 _estado[nombre]["ts_ok"] = time.time()
+                _estado[nombre]["ts_fail"] = 0.0
             return elegida
     else:
         lanzar = False
         with _lock:
-            if ahora - _estado[nombre]["ts_scan"] > 60.0:
+            _estado[nombre]["ts_fail"] = ahora
+            if ahora - _estado[nombre]["ts_scan"] > 180.0:
                 _estado[nombre]["ts_scan"] = ahora
                 lanzar = True
         if lanzar:

@@ -1,24 +1,24 @@
 """Pipeline Acestream → HLS → LG WebOS (autónomo, sin dependencias de stream_manager)."""
-import json
-import os
+from pathlib import Path
 import re
 import socket
 import ssl
 import subprocess
 import sys
 import time
-import urllib.request
+from typing import Optional
 import urllib.parse
-from pathlib import Path
+import urllib.request
 
 ACESTREAM_ENGINE_PORT = 6878
-ACESTREAM_PROXY_PORT  = 8889
-HLS_PORT              = 8890
-HLS_DIR               = Path("/tmp/hls_tvstreamer")
+ACESTREAM_PROXY_PORT = 8889
+HLS_PORT = 8890
+HLS_DIR = Path("/tmp/hls_tvstreamer")
 
-_ace_proxy_proc  = None
+_ace_proxy_proc = None
 _hls_ffmpeg_proc = None
-_hls_http_proc   = None
+_hls_http_proc = None
+_current_ace_hash: Optional[str] = None
 
 
 def _ssl_ctx():
@@ -37,6 +37,19 @@ def _mac_ip() -> str:
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+def _terminar_proc(proc) -> None:
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:
+            try:
+                proc.kill()
+                proc.wait(timeout=1)
+            except Exception:
+                pass
 
 
 def engine_running() -> bool:
@@ -75,18 +88,16 @@ def engine_start() -> bool:
 
 def proxy_running() -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", ACESTREAM_PROXY_PORT)) == 0
 
 
 def proxy_start(ace_hash: str) -> bool:
-    global _ace_proxy_proc
-    # Buscar ace_proxy.py relativo a este paquete (en el proyecto Tv-streamer)
+    global _ace_proxy_proc, _current_ace_hash
     proxy_script = Path(__file__).parent.parent / "ace_proxy.py"
     if not proxy_script.exists():
         return False
-    if _ace_proxy_proc and _ace_proxy_proc.poll() is None:
-        _ace_proxy_proc.terminate()
-        time.sleep(0.3)
+    _terminar_proc(_ace_proxy_proc)
     subprocess.run(["pkill", "-f", "ace_proxy.py"], capture_output=True)
     time.sleep(0.3)
     _ace_proxy_proc = subprocess.Popen(
@@ -96,30 +107,31 @@ def proxy_start(ace_hash: str) -> bool:
     for _ in range(10):
         time.sleep(0.5)
         if proxy_running():
+            _current_ace_hash = ace_hash
             return True
     return False
 
 
-def hls_start(ace_hash: str) -> object:
+def hls_start(ace_hash: str) -> Optional[str]:
     """
     Arranca el pipeline HLS completo. Devuelve la URL del player.html o None si falla.
+    Reinicia ace_proxy.py siempre que cambie el hash del canal.
     """
-    global _hls_ffmpeg_proc, _hls_http_proc
+    global _hls_ffmpeg_proc, _hls_http_proc, _current_ace_hash
 
     mac_ip = _mac_ip()
 
     if not engine_running() and not engine_start():
         return None
 
-    if not proxy_running() and not proxy_start(ace_hash):
-        return None
+    if not proxy_running() or _current_ace_hash != ace_hash:
+        if not proxy_start(ace_hash):
+            return None
 
     HLS_DIR.mkdir(parents=True, exist_ok=True)
 
-    if _hls_ffmpeg_proc and _hls_ffmpeg_proc.poll() is None:
-        _hls_ffmpeg_proc.terminate()
-        time.sleep(0.3)
-    subprocess.run(["pkill", "-f", "hls_tvstreamer"], capture_output=True)
+    _terminar_proc(_hls_ffmpeg_proc)
+    subprocess.run(["pkill", "-f", "ffmpeg.*hls_tvstreamer"], capture_output=True)
     time.sleep(0.2)
 
     _hls_ffmpeg_proc = subprocess.Popen(
@@ -152,13 +164,12 @@ def hls_start(ace_hash: str) -> object:
         "</script></body></html>"
     )
 
-    if _hls_http_proc and _hls_http_proc.poll() is None:
-        _hls_http_proc.terminate()
-        time.sleep(0.2)
-    _hls_http_proc = subprocess.Popen(
-        [sys.executable, "-m", "http.server", str(HLS_PORT), "--directory", str(HLS_DIR)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
+    if _hls_http_proc is None or _hls_http_proc.poll() is not None:
+        _terminar_proc(_hls_http_proc)
+        _hls_http_proc = subprocess.Popen(
+            [sys.executable, "-m", "http.server", str(HLS_PORT), "--directory", str(HLS_DIR)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
 
     m3u8 = HLS_DIR / "stream.m3u8"
     for _ in range(30):
@@ -170,12 +181,13 @@ def hls_start(ace_hash: str) -> object:
 
 
 def hls_stop():
-    global _hls_ffmpeg_proc, _hls_http_proc, _ace_proxy_proc
+    global _hls_ffmpeg_proc, _hls_http_proc, _ace_proxy_proc, _current_ace_hash
     for p in (_hls_ffmpeg_proc, _hls_http_proc, _ace_proxy_proc):
-        if p and p.poll() is None:
-            p.terminate()
+        _terminar_proc(p)
     _hls_ffmpeg_proc = _hls_http_proc = _ace_proxy_proc = None
-    subprocess.run(["pkill", "-f", "hls_tvstreamer"], capture_output=True)
+    _current_ace_hash = None
+    subprocess.run(["pkill", "-f", "ffmpeg.*hls_tvstreamer"], capture_output=True)
+    subprocess.run(["pkill", "-f", "http.server.*hls_tvstreamer"], capture_output=True)
     subprocess.run(["pkill", "-f", "ace_proxy.py"], capture_output=True)
 
 

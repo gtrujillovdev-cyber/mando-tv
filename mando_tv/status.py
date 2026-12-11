@@ -22,18 +22,11 @@ def estado_sistema():
     else:
         print(f"  • Estado: {Color.YELLOW}⚪ EN REPOSO / APAGADA{Color.END}")
 
-    if os.path.exists(TIMER_FILE_LG):
-        try:
-            with open(TIMER_FILE_LG, "r", encoding="utf-8") as f:
-                parts = f.read().strip().split(":")
-            if len(parts) >= 3:
-                _, duracion, inicio = parts
-                restante = max(0, int(duracion) - int(time.time() - int(inicio)))
-                print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (~{restante // 60}m restantes para apagar){Color.END}")
-            else:
-                print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (PID en ejecución){Color.END}")
-        except Exception:
-            print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO{Color.END}")
+    restante_lg = timers.obtener_tiempo_restante_timer("lg")
+    if restante_lg > 0:
+        print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (~{restante_lg // 60}m restantes para apagar){Color.END}")
+    elif os.path.exists(TIMER_FILE_LG):
+        print(f"  • Temporizador: {Color.MAGENTA}⏱️ ACTIVO (PID en ejecución){Color.END}")
     else:
         print("  • Temporizador: Inactivo")
 

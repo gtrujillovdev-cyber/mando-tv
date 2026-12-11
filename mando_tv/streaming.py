@@ -48,7 +48,8 @@ NOMBRES_PLATAFORMAS = {
     "prime": "Prime Video", "amazon": "Prime Video", "disney": "Disney+",
     "movistar": "Movistar Plus", "dazn": "DAZN", "spotify": "Spotify",
     "max": "Max", "hbo": "Max", "appletv": "Apple TV+", "twitch": "Twitch",
-    "atresplayer": "Atresplayer", "rtve": "RTVE Play", "mitele": "Mitele"
+    "atresplayer": "Atresplayer", "rtve": "RTVE Play", "mitele": "Mitele",
+    "stremio": "Stremio", "rakuten": "Rakuten TV",
 }
 
 APPS_LG = {
@@ -64,10 +65,12 @@ APPS_LG = {
     "max": "com.wbd.stream",
     "hbo": "com.wbd.stream",
     "appletv": "com.apple.appletv",
-    "twitch": "tv.twitch.tv",
+    "twitch": "tv.twitch.tv.starshot.lg",
     "atresplayer": "es.atresmedia.atresplayer",
     "rtve": "com.rtve.play",
     "mitele": "es.mediaset.mitele",
+    "stremio": "io.strem.tv",
+    "rakuten": "ui30",
 }
 
 APPS_XIAOMI = {
@@ -80,12 +83,12 @@ APPS_XIAOMI = {
     "movistar": "com.movistarplus.androidtv/.MainActivity",
     "dazn": "com.dazn/.MainActivity",
     "spotify": "com.spotify.tv.android/.SpotifyTVActivity",
-    "max": "com.wbd.stream/.MainActivity",
-    "hbo": "com.wbd.stream/.MainActivity",
+    "max": "com.wbd.stream/com.wbd.beam.BeamActivity",
+    "hbo": "com.wbd.stream/com.wbd.beam.BeamActivity",
     "appletv": "com.apple.atve.androidtv.appletv/.MainActivity",
     "twitch": "tv.twitch.android.app/.core.MainActivity",
-    "atresplayer": "com.atresplayer.tv/.gui.activities.HomeActivity",
-    "rtve": "es.rtve.rtveplay.tv/.MainActivity",
+    "atresplayer": "com.antena3.atresplayer.tv/.ui.splash.SplashActivity",
+    "rtve": "com.rtve.androidtv/.Activity.SplashActivity",
     "mitele": "es.mediaset.mitele/.ui.MainActivity",
 }
 
@@ -111,7 +114,6 @@ def resolver_canal_o_plataforma(query: str, plataforma: str = "smarttube") -> Tu
     if es_tv_explicita:
         return True, dial, "movistar", q_clean
 
-    # Solo redirigir a Movistar si la app pedida es movistar/tv o la búsqueda empezó explícitamente con prefijo de canal
     if dial and (q_clean.lower() != q_lower):
         return True, dial, "movistar", q_clean
 
@@ -121,9 +123,14 @@ def resolver_canal_o_plataforma(query: str, plataforma: str = "smarttube") -> Tu
 def _cmd_lanzar_xiaomi(plataforma: str, q_clean: str) -> str:
     comp = APPS_XIAOMI.get(plataforma)
     if not comp:
-        return f"monkey -p {shlex.quote(plataforma)} 1"
+        return f"monkey -p {shlex.quote(plataforma)} -c android.intent.category.LEANBACK_LAUNCHER 1 || monkey -p {shlex.quote(plataforma)} 1"
 
     comp_norm = comp if "/" in comp else f"{comp}/.MainActivity"
+    pkg = comp_norm.split("/", 1)[0]
+    fallback_launch = (
+        f"am start -n {shlex.quote(comp_norm)} || "
+        f"monkey -p {shlex.quote(pkg)} -c android.intent.category.LEANBACK_LAUNCHER 1"
+    )
     if q_clean:
         q_enc = urllib.parse.quote_plus(q_clean)
         deep_links = {
@@ -139,52 +146,65 @@ def _cmd_lanzar_xiaomi(plataforma: str, q_clean: str) -> str:
         }
         uri = deep_links.get(plataforma)
         if uri:
-            return f"am start -a android.intent.action.VIEW -d {shlex.quote(uri)} -n {shlex.quote(comp_norm)}"
-    return f"am start -n {shlex.quote(comp_norm)}"
+            return (
+                f"am start -a android.intent.action.VIEW -d {shlex.quote(uri)} -p {shlex.quote(pkg)} || "
+                f"{fallback_launch}"
+            )
+    return fallback_launch
 
 
-def _secuencia_movistar_xiaomi(dial: Optional[str]):
-    """Secuencia asíncrona no bloqueante para perfil Hogar y sintonización de dial en Xiaomi."""
-    xiaomi.ejecutar_adb_xiaomi("am start -n com.movistarplus.androidtv/.MainActivity")
-    time.sleep(2.8)
-    xiaomi.ejecutar_adb_xiaomi("input keyevent 23")
+def _movistar_abierta_xiaomi() -> bool:
+    res = xiaomi.ejecutar_adb_xiaomi(
+        "dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' | head -n 4",
+        timeout=1.5,
+        invalidar_cache=False,
+    )
+    return bool(res and "com.movistarplus.androidtv" in (res.stdout or ""))
+
+
+def _secuencia_movistar_xiaomi(dial: Optional[str], ya_abierta: bool) -> None:
+    """Sintonización inteligente de Movistar+ en Xiaomi según si la app ya estaba activa."""
+    if not ya_abierta:
+        xiaomi.ejecutar_adb_xiaomi("am start -n com.movistarplus.androidtv/.MainActivity")
+        time.sleep(2.8)
+        xiaomi.ejecutar_adb_xiaomi("input keyevent 23")
+        if dial and dial.isdigit():
+            time.sleep(1.8)
+            xiaomi.ejecutar_adb_xiaomi("input keyevent 4")
+            time.sleep(1.2)
     if dial and dial.isdigit():
-        time.sleep(1.8)
-        xiaomi.ejecutar_adb_xiaomi("input keyevent 4")
-        time.sleep(1.2)
         for d in dial:
             xiaomi.ejecutar_adb_xiaomi(f"input keyevent {7 + int(d)}")
             time.sleep(0.3)
 
 
-def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str = "xiaomi") -> str:
-    """Lanza apps y canales tanto en Xiaomi TV como en LG 65\". Todos los canales se dirigen siempre a Movistar Plus+."""
-    es_canal_tv, dial, plataforma, q_clean = resolver_canal_o_plataforma(query, plataforma)
-    q_enc = urllib.parse.quote_plus(q_clean) if q_clean else ""
-    nombre_plat = NOMBRES_PLATAFORMAS.get(plataforma, plataforma.capitalize())
+def _lanzar_en_xiaomi(plataforma: str, q_clean: str, dial: Optional[str]) -> None:
+    ip_xm = discovery.resolver_ip_xiaomi()
+    xm_st = xiaomi.estado_y_info_xiaomi()
+    if not discovery.puerto_abierto(ip_xm, 5555, timeout=0.25) or xm_st.get("state") != "on":
+        encender_xiaomi()
+    elif not xiaomi._adb_conectado:
+        xiaomi.conectar_adb_xiaomi()
 
-    # 1. XIAOMI TV (Android TV)
-    if target in ["xiaomi", "ambas"]:
-        ip_xm = discovery.resolver_ip_xiaomi()
-        xm_st = xiaomi.estado_y_info_xiaomi()
-        if not discovery.puerto_abierto(ip_xm, 5555, timeout=0.25) or xm_st.get("state") != "on":
-            encender_xiaomi()
-        else:
-            xiaomi.conectar_adb_xiaomi()
+    if plataforma == "movistar":
+        ya_abierta = _movistar_abierta_xiaomi()
+        threading.Thread(target=_secuencia_movistar_xiaomi, args=(dial, ya_abierta), daemon=True).start()
+    else:
+        xiaomi.ejecutar_adb_xiaomi(_cmd_lanzar_xiaomi(plataforma, q_clean), timeout=4.0)
 
-        if plataforma == "movistar":
-            threading.Thread(target=_secuencia_movistar_xiaomi, args=(dial,), daemon=True).start()
-        else:
-            xiaomi.ejecutar_adb_xiaomi(_cmd_lanzar_xiaomi(plataforma, q_clean), timeout=4.0)
 
-    # 2. LG 65" (webOS)
-    if target in ["lg", "ambas"]:
-        ip_lg = discovery.resolver_ip_lg()
-        if not discovery.puerto_abierto(ip_lg, 3000, timeout=0.25):
-            encender_lg()
-            lg.esperar_lg(timeout=12.0)
+def _lanzar_en_lg(plataforma: str, q_clean: str, q_enc: str, dial: Optional[str], nombre_plat: str) -> None:
+    ip_lg = discovery.resolver_ip_lg()
+    if not discovery.puerto_abierto(ip_lg, 3000, timeout=0.25):
+        encender_lg()
+        lg.esperar_lg(timeout=12.0)
 
-        app_id = APPS_LG.get(plataforma, "youtube.leanback.v4")
+    app_id = APPS_LG.get(plataforma, "youtube.leanback.v4")
+    ya_abierta_movistar = False
+    if plataforma == "movistar":
+        ya_abierta_movistar = (lg.obtener_foreground_app_lg() == app_id)
+
+    if not ya_abierta_movistar:
         params = {}
         if q_clean and not dial:
             if "youtube" in app_id:
@@ -200,8 +220,9 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
 
         lg.run_lg("app", {"id": app_id, "params": params, "mensaje": f"Abriendo {nombre_plat}"})
 
-        if plataforma == "movistar":
-            def _secuencia_movistar_lg(digitos: Optional[str] = None):
+    if plataforma == "movistar":
+        def _secuencia_movistar_lg(digitos: Optional[str] = None, skip_intro: bool = False):
+            if not skip_intro:
                 time.sleep(2.5)
                 lg.run_lg("reset_ptr", {})
                 lg.run_lg("tecla", {"tecla": "ENTER"})
@@ -210,12 +231,36 @@ def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str 
                     lg.run_lg("reset_ptr", {})
                     lg.run_lg("tecla", {"tecla": "BACK"})
                     time.sleep(1.0)
-                    for d in digitos:
-                        if d.isdigit():
-                            lg.run_lg("tecla", {"tecla": d})
-                            time.sleep(0.3)
+            if digitos:
+                for d in digitos:
+                    if d.isdigit():
+                        lg.run_lg("tecla", {"tecla": d})
+                        time.sleep(0.3)
 
-            threading.Thread(target=_secuencia_movistar_lg, args=(dial,), daemon=True).start()
+        threading.Thread(
+            target=_secuencia_movistar_lg,
+            args=(dial, ya_abierta_movistar),
+            daemon=True,
+        ).start()
+
+
+def reproducir_streaming(query: str, plataforma: str = "smarttube", target: str = "xiaomi") -> str:
+    """Lanza apps y canales en Xiaomi TV y/o LG 65\" en paralelo."""
+    es_canal_tv, dial, plataforma, q_clean = resolver_canal_o_plataforma(query, plataforma)
+    q_enc = urllib.parse.quote_plus(q_clean) if q_clean else ""
+    nombre_plat = NOMBRES_PLATAFORMAS.get(plataforma, plataforma.capitalize())
+
+    if target == "ambas":
+        t_xm = threading.Thread(target=_lanzar_en_xiaomi, args=(plataforma, q_clean, dial), daemon=True)
+        t_lg = threading.Thread(target=_lanzar_en_lg, args=(plataforma, q_clean, q_enc, dial, nombre_plat), daemon=True)
+        t_xm.start()
+        t_lg.start()
+        t_xm.join()
+        t_lg.join()
+    elif target == "xiaomi":
+        _lanzar_en_xiaomi(plataforma, q_clean, dial)
+    elif target == "lg":
+        _lanzar_en_lg(plataforma, q_clean, q_enc, dial, nombre_plat)
 
     if dial or es_canal_tv:
         return f"Poniendo {q_clean or 'Movistar Plus'} en Movistar Plus"

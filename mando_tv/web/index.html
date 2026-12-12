@@ -204,6 +204,7 @@
 
     .room-tabs {
       flex: 1;
+      min-width: 0;
       height: 44px;
       padding: 3px;
       border-radius: 14px;
@@ -211,7 +212,7 @@
       border: 1px solid var(--border-subtle);
       box-shadow: var(--shadow-card);
       display: grid;
-      grid-template-columns: 1.15fr 1.15fr 0.8fr;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 0.8fr);
       gap: 3px;
     }
 
@@ -226,6 +227,8 @@
       color: var(--text-secondary);
       transition: background 0.16s ease, color 0.16s ease, transform 0.08s ease;
       white-space: nowrap;
+      min-width: 0;
+      overflow: hidden;
     }
     .room-tab:active { transform: scale(0.96); }
     .room-tab.active {
@@ -489,8 +492,10 @@
     /* CENTRO: D-PAD + TRACKPAD HÍBRIDO */
     .nav-center-wrap {
       position: relative;
-      width: clamp(220px, min(64vw, 36dvh), 300px);
-      height: clamp(220px, min(64vw, 36dvh), 300px);
+      /* Ancho útil del deck menos los dos pilares (60px) y gaps (20px):
+         con 64vw el D-pad desbordaba en iPhone (60+251+60+20 > 365). */
+      width: min(300px, calc(100% - 140px), 38dvh);
+      aspect-ratio: 1;
       flex-shrink: 0;
       margin: 0 auto;
     }
@@ -600,7 +605,7 @@
     .transport-row {
       height: clamp(50px, 6.6dvh, 62px);
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 8px;
       flex-shrink: 0;
     }
@@ -696,7 +701,7 @@
       border: 1px solid var(--border-subtle);
       padding: 4px;
       display: grid;
-      grid-template-columns: 56px 1fr 56px;
+      grid-template-columns: 56px minmax(0, 1fr) 56px;
       gap: 6px;
       align-items: center;
       flex-shrink: 0;
@@ -724,7 +729,7 @@
     .quick-row {
       height: clamp(40px, 5.2dvh, 48px);
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 8px;
       flex-shrink: 0;
     }
@@ -744,6 +749,8 @@
       font-weight: 700;
       color: var(--text-primary);
       white-space: nowrap;
+      min-width: 0;
+      overflow: hidden;
       transition: transform 0.08s ease, opacity 0.15s ease;
     }
     .scene-pill:active { transform: scale(0.95); }
@@ -761,7 +768,7 @@
       border: 1px solid var(--border-subtle);
       box-shadow: var(--shadow-card);
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 4px;
       flex-shrink: 0;
     }
@@ -903,6 +910,8 @@
       align-items: center;
     }
     .studio-select {
+      min-width: 0;
+      max-width: 42%;
       height: 40px;
       padding: 0 8px;
       border-radius: 12px;
@@ -943,9 +952,9 @@
     }
     .studio-btn-primary:active { transform: scale(0.96); }
 
-    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 
     .tile-btn {
       min-height: 44px;
@@ -1042,7 +1051,7 @@
 
     .health-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
       font-size: 11.5px;
     }
@@ -1057,6 +1066,54 @@
       font-size: 13px;
       font-variant-numeric: tabular-nums;
       margin-top: 2px;
+    }
+
+    /* ===== APAISADO (landscape, altura pequeña): dos columnas =====
+       Izquierda: cabecera/telemetría/apps/transporte/fader/escenas.
+       Derecha: deck de navegación con el dock debajo. Sin scroll ni cortes. */
+    @media (orientation: landscape) and (max-height: 500px) {
+      .remote-shell {
+        max-width: none;
+        padding-top: calc(var(--sat) + 6px);
+        padding-bottom: max(var(--sab), 6px);
+        padding-left: max(env(safe-area-inset-left, 0px), 12px);
+        padding-right: max(env(safe-area-inset-right, 0px), 12px);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+        grid-template-rows: 46px 28px 40px 56px 56px 62px;
+        grid-template-areas:
+          "header nav"
+          "telemetry nav"
+          "apps nav"
+          "transport nav"
+          "fader nav"
+          "quick dock";
+        gap: 7px 14px;
+        align-content: center;
+      }
+      .header-row { grid-area: header; height: auto; }
+      .telemetry-bar { grid-area: telemetry; height: auto; }
+      .apps-rail { grid-area: apps; height: auto; }
+      .nav-deck { grid-area: nav; min-height: 0; }
+      .transport-row { grid-area: transport; height: auto; }
+      #volFaderWrap { grid-area: fader; min-height: 0; }
+      #volFaderWrap .fader-box, #volFaderWrap .arc-stepper { height: 100%; }
+      .quick-row { grid-area: quick; height: auto; }
+      .dock-bar { grid-area: dock; height: auto; }
+      .pillar { width: 56px; }
+      .nav-center-wrap {
+        /* Altura del área nav: filas 1-5 + gaps ≈ 254px en 852x393 */
+        width: min(300px, calc(100% - 132px), 64dvh);
+      }
+      /* Hojas: centradas y con el alto disponible, cuerpo con scroll interno */
+      .sheet-backdrop { align-items: center; }
+      .sheet-panel {
+        width: min(640px, calc(100% - 24px));
+        max-width: 640px;
+        max-height: calc(100dvh - 16px);
+        border-radius: 24px;
+      }
+      .qr-wrap img { width: 110px; height: 110px; }
     }
 
     .hidden { display: none !important; }

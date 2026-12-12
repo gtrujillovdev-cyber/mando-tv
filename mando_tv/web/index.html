@@ -1173,29 +1173,24 @@
   <!-- 3. RAIL HORIZONTAL CONTEXTUAL DE APPS -->
   <nav id="appsRail" class="apps-rail" aria-label="Aplicaciones rápidas"></nav>
 
-  <!-- 4. HERO NAVIGATION DECK: VOL PILLAR + HÍBRIDO D-PAD/TRACKPAD + CH/HDMI PILLAR -->
+  <!-- 4. HERO NAVIGATION DECK: CH/HDMI PILLAR + HÍBRIDO D-PAD/TRACKPAD + VOL PILLAR -->
   <section class="nav-deck">
 
-    <!-- Pilar Volumen -->
+    <!-- Pilar Canales / HDMI -->
     <div class="pillar">
-      <button type="button" data-repeat="vol_up" onclick="enviarAccion('vol_up')" title="Subir volumen" class="pillar-btn">
+      <button type="button" data-repeat="ch_up" onclick="enviarAccion('ch_up')" title="Canal siguiente" class="pillar-btn">
         <span>+</span>
-        <span class="pillar-sub">VOL</span>
+        <span class="pillar-sub">CH</span>
       </button>
-      <button type="button" id="btnMute" onclick="enviarAccion('mute')" title="Silenciar / Mute" class="pillar-mid" aria-label="Silenciar">
-        <svg class="ico" viewBox="0 0 24 24" style="width:16px;height:16px;">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-          <line x1="22" y1="9" x2="16" y2="15"></line>
-          <line x1="16" y1="9" x2="22" y2="15"></line>
-        </svg>
+      <button type="button" onclick="enviarAccion('source')" title="Entrada HDMI / Source" class="pillar-mid">
+        HDMI
       </button>
-      <button type="button" data-repeat="vol_down" onclick="enviarAccion('vol_down')" title="Bajar volumen" class="pillar-btn">
-        <span class="pillar-sub">VOL</span>
+      <button type="button" data-repeat="ch_down" onclick="enviarAccion('ch_down')" title="Canal anterior" class="pillar-btn">
+        <span class="pillar-sub">CH</span>
         <span>−</span>
       </button>
     </div>
 
-    <!-- Centro Híbrido D-Pad / Trackpad -->
     <div class="nav-center-wrap">
       <!-- Modo Cruz (con soporte swipe) -->
       <div id="dpadRing" class="dpad-ring">
@@ -1221,21 +1216,26 @@
       </div>
     </div>
 
-    <!-- Pilar Canales / HDMI -->
+    <!-- Pilar Volumen -->
     <div class="pillar">
-      <button type="button" data-repeat="ch_up" onclick="enviarAccion('ch_up')" title="Canal siguiente" class="pillar-btn">
+      <button type="button" data-repeat="vol_up" onclick="enviarAccion('vol_up')" title="Subir volumen" class="pillar-btn">
         <span>+</span>
-        <span class="pillar-sub">CH</span>
+        <span class="pillar-sub">VOL</span>
       </button>
-      <button type="button" onclick="enviarAccion('source')" title="Entrada HDMI / Source" class="pillar-mid">
-        HDMI
+      <button type="button" id="btnMute" onclick="enviarAccion('mute')" title="Silenciar / Mute" class="pillar-mid" aria-label="Silenciar">
+        <svg class="ico" viewBox="0 0 24 24" style="width:16px;height:16px;">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="22" y1="9" x2="16" y2="15"></line>
+          <line x1="16" y1="9" x2="22" y2="15"></line>
+        </svg>
       </button>
-      <button type="button" data-repeat="ch_down" onclick="enviarAccion('ch_down')" title="Canal anterior" class="pillar-btn">
-        <span class="pillar-sub">CH</span>
+      <button type="button" data-repeat="vol_down" onclick="enviarAccion('vol_down')" title="Bajar volumen" class="pillar-btn">
+        <span class="pillar-sub">VOL</span>
         <span>−</span>
       </button>
     </div>
 
+    <!-- Centro Híbrido D-Pad / Trackpad -->
   </section>
 
   <!-- 5. BARRA DE TRANSPORTE -->

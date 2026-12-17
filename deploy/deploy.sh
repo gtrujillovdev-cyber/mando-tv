@@ -20,6 +20,7 @@ echo "🎛️  Destino: $DEST ($OS)"
 ssh "$DEST" 'mkdir -p ~/mando-tv ~/.config/lg_tv'
 rsync -a --delete --exclude __pycache__ "$DIR/../mando_tv" "$DEST:~/mando-tv/"
 scp -q "$LG_CFG" "$DEST:~/.config/lg_tv/config.json"
+[ "$OS" = "Darwin" ] && rsync -a "$DIR/watchdog.sh" "$DEST:~/mando-tv/watchdog.sh"
 
 if [ "$OS" = "Linux" ]; then
   ssh "$DEST" 'bash -s' <<'EOF'

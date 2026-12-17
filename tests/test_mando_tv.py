@@ -44,6 +44,34 @@ class TestXiaomiControl(unittest.TestCase):
         xiaomi._vol_min = 0
         xiaomi._vol_max = 100
 
+    def test_keyevent_simple_va_por_monkey_sin_shell(self):
+        with patch.object(xiaomi._monkey, "press", return_value=True) as press, \
+             patch.object(xiaomi, "_ejecutar_adb_raw") as raw:
+            res = xiaomi.ejecutar_adb_xiaomi("input keyevent 19")
+        press.assert_called_once_with(xiaomi.discovery.resolver_ip_xiaomi(), "19")
+        raw.assert_not_called()
+        self.assertEqual(res.returncode, 0)
+
+    def test_keyevent_cae_a_input_si_monkey_falla_y_compuestos_no_usan_monkey(self):
+        ok = MagicMock(returncode=0, stdout="", stderr="")
+        with patch.object(xiaomi._monkey, "press", return_value=False) as press, \
+             patch.object(xiaomi, "_ejecutar_adb_raw", return_value=ok) as raw:
+            xiaomi.ejecutar_adb_xiaomi("input keyevent 19")
+            xiaomi.ejecutar_adb_xiaomi("input keyevent 176 || input keyevent 82")
+        press.assert_called_once()
+        self.assertEqual([c[0][1] for c in raw.call_args_list],
+                         ["input keyevent 19", "input keyevent 176 || input keyevent 82"])
+
+    def test_monkey_sin_conexion_lo_arranca_una_vez_por_ventana(self):
+        mk = xiaomi._MonkeyKeys()
+        with patch.object(xiaomi.subprocess, "run", side_effect=OSError("sin adb")), \
+             patch.object(xiaomi._adb_shell, "exec") as ex:
+            self.assertFalse(mk.press("10.0.0.9", "19"))
+            self.assertFalse(mk.press("10.0.0.9", "19"))
+        ex.assert_called_once()
+        self.assertIn("pidof com.android.commands.monkey", ex.call_args[0][1])
+        self.assertIn("monkey --port 1080", ex.call_args[0][1])
+
     def test_apagar_xiaomi_restores_backlight_and_uses_keycode_sleep(self):
         with patch.object(xiaomi, "cancelar_temporizador_xiaomi"), \
              patch.object(xiaomi, "ejecutar_adb_xiaomi") as mock_adb:

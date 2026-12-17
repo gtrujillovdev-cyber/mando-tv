@@ -1,0 +1,15 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    # Python 3.8 = versión de MBP1; impide que entre sintaxis 3.10+ que lo tumbaría.
+    container: python:3.8-slim
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q -r requirements.txt
+      - run: python -m unittest discover -s tests -v

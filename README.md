@@ -60,7 +60,7 @@ iPhone (Siri · PWA · Atajos)
            │  HTTP  (LAN, o Tailscale fuera de casa)
            ▼
     Servidor macOS 24/7 — ThreadingHTTPServer :8899
-    ├── Shell ADB persistente con la Xiaomi
+    ├── Shell ADB persistente + `monkey --port` (teclas) con la Xiaomi
     ├── Bucle asyncio con conexión SSAP persistente con la LG
     ├── SSE /api/events para que la PWA vea el estado en vivo
     │
@@ -105,13 +105,30 @@ cp .env.example .env   # y pon los datos de tu red
 ```bash
 ./deploy/deploy.sh usuario@servidor
 ```
-Copia `mando_tv/` a `~/mando-tv/` y reinicia el servicio (LaunchAgent en macOS, o `watchdog.sh` si existe; systemd en Linux). El `.env` del servidor va en `~/mando-tv/.env` y el despliegue no lo toca.
+Copia `mando_tv/` a `~/mando-tv/` y reinicia el servicio. En macOS sincroniza también [`deploy/watchdog.sh`](deploy/watchdog.sh), que cron ejecuta cada minuto (`* * * * * ~/mando-tv/watchdog.sh`) y relanza el servidor si `/api/health` no responde; si no hay cron, usa un LaunchAgent. En Linux, systemd. El `.env` del servidor va en `~/mando-tv/.env` y el despliegue no lo toca.
 
 ### Tests
 ```bash
 python3 -m unittest discover -s tests
 ```
-Todo funciona con mocks: no hace falta tener las teles.
+Todo funciona con mocks: no hace falta tener las teles. GitHub Actions los ejecuta en cada PR con **Python 3.8**, la versión del servidor ([`tests.yml`](.github/workflows/tests.yml)).
+
+---
+
+## Caso de estudio: teclas de la Xiaomi de 2 s a 20 ms
+
+**Síntoma**: el mando iba rápido al principio y cada vez más lento con los días.
+**Medición** en la tele real (Android 11, 14 días encendida, *load average* 66):
+
+| Vía | Por pulsación |
+|---|---|
+| `input keyevent N` (lo que había) | **1.330 – 3.450 ms** |
+| `cmd input keyevent` | no existe en Android 11 |
+| `sendevent /dev/input/eventX` | SELinux lo bloquea al usuario `shell` |
+| `monkey --port` persistente | **7 – 28 ms** |
+
+**Causa**: `input` arranca una máquina virtual Java (`app_process`) en cada pulsación, y con la RAM llena tras días encendida eso tarda segundos. La red no era el problema (el shell ADB ya era persistente).
+**Arreglo**: el servidor mantiene abierta una única sesión con `monkey --port` dentro de la tele (una JVM residente, ~80 MB) y le manda `press N` por un socket. Si monkey no responde, esa tecla va por `input keyevent` y monkey se relanza en segundo plano ([`xiaomi.py`](mando_tv/xiaomi.py), `_MonkeyKeys`).
 
 ---
 

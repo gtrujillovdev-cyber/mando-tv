@@ -2526,7 +2526,7 @@
       es.addEventListener('action_error', (ev) => {
         try {
           const d = JSON.parse(ev.data);
-          actualizarStatus(d.mensaje || 'ERROR EN TV', true);
+          actualizarStatus(String(d.mensaje || 'ERROR EN TV').replace(/^ERROR:\s*/, ''), true, 5000);
         } catch (e) {}
       });
       es.onerror = () => {
@@ -2602,7 +2602,7 @@
   window.addEventListener('focus', () => reanudarConexion());
   window.addEventListener('online', () => reanudarConexion());
 
-  function actualizarStatus(txt, isErr = false) {
+  function actualizarStatus(txt, isErr = false, ms = 1800) {
     const msg = String(txt || 'LISTO').toUpperCase();
     const el = document.getElementById('statusTxt');
     if (el) el.textContent = msg;
@@ -2612,7 +2612,7 @@
     if (lcdEl) lcdEl.textContent = msg;
     if (leftBox) leftBox.classList.toggle('is-error', !!isErr);
 
-    _feedbackUntil = Date.now() + 1800;
+    _feedbackUntil = Date.now() + ms;
     if (_feedbackTimer) clearTimeout(_feedbackTimer);
     _feedbackTimer = setTimeout(() => {
       _feedbackTimer = null;
@@ -2623,7 +2623,7 @@
       } else if (lcdEl) {
         lcdEl.textContent = _nombreAmigable(dispositivoActual) + ' · STANDBY';
       }
-    }, 1800);
+    }, ms);
   }
 
   /* =======================================================================

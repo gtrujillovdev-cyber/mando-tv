@@ -31,7 +31,7 @@ def ir_cuarto() -> str:
     _, xm_ok = _paralelo(apagar_lg, encender_xiaomi)
     if xm_ok is False:
         # shortcut: sin WoL operativo en la Xiaomi (Wi-Fi apagado en standby); quitar el aviso cuando funcione
-        return "ERROR: LG apagada. La Xiaomi no responde: enciéndela con el mando físico"
+        return "ERROR: Xiaomi no responde. Usa el mando físico"
     return "🛏️ Cuarto: Xiaomi encendida, LG apagada"
 
 

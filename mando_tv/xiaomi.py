@@ -615,8 +615,8 @@ def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
             if m:
                 vol_raw = int(m.group(1))
                 leyo_audio_dumpsys = True
-        elif s.startswith("volume is "):
-            # Salida de 'cmd media_session volume --stream 3 --get': "volume is 7 in range [0..15]"
+        elif "volume is " in s:
+            # Salida real de 'cmd media_session volume --stream 3 --get': "[v] volume is 7 in range [0..15]"
             m = re.search(r"volume is (\d+) in range \[(\d+)\.\.(\d+)\]", s)
             if m and int(m.group(3)) > 0:
                 vol_raw, vol_min, vol_max = int(m.group(1)), int(m.group(2)), int(m.group(3))
@@ -648,6 +648,10 @@ def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
         vol_raw = legacy_vol_raw
         denom = float(vol_max) if vol_max > 0 else 100.0
         vol = max(0, min(100, round((legacy_vol_raw / denom) * 100.0)))
+    else:
+        # Sin lectura de audio (comando fallido o formato inesperado): conservar el último volumen, no poner 0
+        vol = int(_info_cache.get("volume", 0))
+        vol_raw = int(_info_cache.get("volume_raw", 0))
 
     if wake_state == "asleep" or display_state == "off":
         awake = False

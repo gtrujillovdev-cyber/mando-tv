@@ -31,6 +31,7 @@ class TestEscenas(unittest.TestCase):
         off.assert_called_once()
         self.assertTrue(msg.startswith("ERROR"))
         self.assertIn("mando físico", msg)
+        self.assertLessEqual(len(msg), 50)
 
 
 class TestXiaomiControl(unittest.TestCase):
@@ -75,14 +76,19 @@ class TestXiaomiControl(unittest.TestCase):
         xiaomi._info_cache["muted"] = True
         p = xiaomi._parsear_estado_xiaomi(
             "mWakefulness=Awake\nDisplay Power: state=ON\n---AUDIO---\n"
-            "volume is 9 in range [0..15]\n---PIC---\nP:50\nB:128\n"
+            "[v] Stream: STREAM_MUSIC  (3)\n[v] volume is 9 in range [0..15]\n---PIC---\nP:50\nB:128\n"
         )
         self.assertEqual((p["volume_raw"], p["volume_max"], p["volume"]), (9, 15, 60))
         self.assertTrue(p["muted"])
 
+    def test_parse_sin_audio_conserva_volumen_cacheado(self):
+        xiaomi._info_cache.update(volume=40, volume_raw=6)
+        p = xiaomi._parsear_estado_xiaomi("mWakefulness=Awake\nDisplay Power: state=ON\n---AUDIO---\n---PIC---\nP:50\n")
+        self.assertEqual((p["volume"], p["volume_raw"]), (40, 6))
+
     def test_sondeo_solo_usa_dumpsys_audio_cada_minuto(self):
         xiaomi._audio_full_ts = 0.0
-        ok = MagicMock(returncode=0, stdout="mWakefulness=Awake\nvolume is 3 in range [0..15]\nP:50\n")
+        ok = MagicMock(returncode=0, stdout="mWakefulness=Awake\n[v] volume is 3 in range [0..15]\nP:50\n")
         with patch.object(xiaomi.discovery, "puerto_abierto", return_value=True), \
              patch.object(xiaomi, "sanear_ajustes_xiaomi_si_necesario"), \
              patch.object(xiaomi, "ejecutar_adb_xiaomi", return_value=ok) as mock_adb:

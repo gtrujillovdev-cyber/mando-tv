@@ -305,10 +305,19 @@ class MandoHandler(BaseHTTPRequestHandler):
         url: urllib.parse.ParseResult,
         is_post: bool = False,
     ) -> Tuple[bool, Optional[Dict[str, str]]]:
+        path = url.path
+        # CSRF: una web ajena no puede disparar /api/*; la PWA (same-origin) y Atajos no envían cross-site.
+        if path.startswith("/api/") and self._header_ci("sec-fetch-site").strip().lower() == "cross-site":
+            self._enviar_respuesta(
+                json.dumps({"ok": False, "mensaje": "Petición de otro sitio bloqueada"}).encode("utf-8"),
+                "application/json",
+                codigo=403,
+            )
+            return False, None
+
         if not self._es_peticion_externa():
             return True, None
 
-        path = url.path
         if not is_post and path in ("/manifest.webmanifest", "/apple-touch-icon.png", "/icon.svg", "/favicon.ico"):
             return True, None
 
@@ -541,6 +550,13 @@ class MandoHandler(BaseHTTPRequestHandler):
                 self._enviar_respuesta(
                     _leer_web("apple-touch-icon.png"),
                     "image/png",
+                    extra_headers={"Cache-Control": "public, max-age=86400"},
+                )
+
+            elif url.path == "/qrcode.js":
+                self._enviar_respuesta(
+                    _leer_web("qrcode.js"),
+                    "text/javascript; charset=utf-8",
                     extra_headers={"Cache-Control": "public, max-age=86400"},
                 )
 

@@ -3,6 +3,7 @@ from collections import deque
 import os
 import re
 import select
+import socket
 import subprocess
 import threading
 import time
@@ -153,6 +154,74 @@ class _AdbShell:
 
 _adb_shell = _AdbShell()
 
+_RE_KEYEVENT = re.compile(r"input keyevent (\d+)")
+
+
+class _MonkeyKeys:
+    """Teclas vía `monkey --port` en la TV: una JVM residente en vez de una por pulsación.
+
+    Medido en la Xiaomi real (Android 11, 14 días encendida): `input keyevent` 1,3-3,4 s,
+    monkey 7-28 ms. `cmd input` no existe en Android 11 y SELinux bloquea `sendevent`.
+    monkey termina al cerrarse su socket, por eso la conexión se mantiene abierta.
+    """
+
+    PUERTO_TV = 1080
+    PUERTO_LOCAL = 11080
+    REARRANQUE_S = 10.0
+
+    def __init__(self) -> None:
+        self._sock: Optional[socket.socket] = None
+        self._f: Any = None
+        self._ip = ""
+        self._arranque_ts = 0.0
+
+    def close(self) -> None:
+        sock, self._sock, self._f, self._ip = self._sock, None, None, ""
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    def press(self, ip: str, keycode: str) -> bool:
+        """True si monkey confirmó la tecla; False para que el llamador use `input keyevent`."""
+        try:
+            if self._f is None or self._ip != ip:
+                self.close()
+                subprocess.run(
+                    ["adb", "-s", f"{ip}:5555", "forward", f"tcp:{self.PUERTO_LOCAL}", f"tcp:{self.PUERTO_TV}"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0, check=True,
+                )
+                self._sock = socket.create_connection(("127.0.0.1", self.PUERTO_LOCAL), timeout=1.5)
+                self._f = self._sock.makefile("rwb", buffering=0)
+                self._ip = ip
+            self._f.write(f"press {keycode}\n".encode("ascii"))
+            if self._f.readline().startswith(b"OK"):
+                return True
+        except Exception:
+            pass
+        self.close()
+        self._arrancar(ip)
+        return False
+
+    def _arrancar(self, ip: str) -> None:
+        # Arranca en segundo plano (~4 s); mientras, las teclas van por la vía lenta.
+        if time.time() - self._arranque_ts < self.REARRANQUE_S:
+            return
+        self._arranque_ts = time.time()
+        try:
+            _adb_shell.exec(
+                ip,
+                f"pidof com.android.commands.monkey >/dev/null || "
+                f"(nohup monkey --port {self.PUERTO_TV} >/dev/null 2>&1 &)",
+                2.0,
+            )
+        except Exception:
+            _adb_shell.close()
+
+
+_monkey = _MonkeyKeys()
+
 
 def conectar_adb_xiaomi() -> bool:
     global _adb_conectado, _adb_saneado
@@ -211,6 +280,12 @@ def ejecutar_adb_xiaomi(comando_shell: str, timeout: float = 2.5, invalidar_cach
         if not _adb_conectado and not conectar_adb_xiaomi():
             metrics.record_op("xiaomi", comando_shell[:32], 0.0, (time.perf_counter() - t0) * 1000.0, False, "disconnected")
             return None
+        m = _RE_KEYEVENT.fullmatch(comando_shell)
+        if m and _monkey.press(ip, m.group(1)):
+            if invalidar_cache:
+                invalidar_cache_xiaomi()
+            metrics.record_op("xiaomi", comando_shell[:32], 0.0, (time.perf_counter() - t0) * 1000.0, True)
+            return subprocess.CompletedProcess(args=["monkey", "press", m.group(1)], returncode=0, stdout="", stderr="")
         try:
             res = _ejecutar_adb_raw(ip, comando_shell, timeout)
             err = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()

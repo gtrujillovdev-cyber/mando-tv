@@ -1559,6 +1559,7 @@
   </div>
 </div>
 
+<script src="/qrcode.js"></script>
 <script>
   let dispositivoActual = localStorage.getItem('mando_target') || 'lg';
   let plataformaActual = 'smarttube';
@@ -3022,7 +3023,16 @@
     if (qrFb) { qrFb.textContent = url; qrFb.classList.add('hidden'); }
     if (qrImg) {
       qrImg.classList.remove('hidden');
-      qrImg.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(url);
+      // QR generado en el propio iPhone: el token de invitado no sale a ningún servicio externo.
+      try {
+        const qr = qrcode(0, 'M');
+        qr.addData(url);
+        qr.make();
+        qrImg.src = qr.createDataURL(5, 2);
+      } catch (e) {
+        qrImg.classList.add('hidden');
+        if (qrFb) qrFb.classList.remove('hidden');
+      }
     }
   }
 

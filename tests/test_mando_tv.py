@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mando_tv import acestream, discovery, guest_tunnel, lg, metrics, server, siri_nl, streaming, timers, xiaomi
+from mando_tv import acestream, config, discovery, guest_tunnel, lg, metrics, server, siri_nl, streaming, timers, xiaomi
 
 
 class TestEscenas(unittest.TestCase):
@@ -43,6 +43,34 @@ class TestXiaomiControl(unittest.TestCase):
         xiaomi._last_interactive_ts = 0.0
         xiaomi._vol_min = 0
         xiaomi._vol_max = 100
+
+    def test_keyevent_simple_va_por_monkey_sin_shell(self):
+        with patch.object(xiaomi._monkey, "press", return_value=True) as press, \
+             patch.object(xiaomi, "_ejecutar_adb_raw") as raw:
+            res = xiaomi.ejecutar_adb_xiaomi("input keyevent 19")
+        press.assert_called_once_with(xiaomi.discovery.resolver_ip_xiaomi(), "19")
+        raw.assert_not_called()
+        self.assertEqual(res.returncode, 0)
+
+    def test_keyevent_cae_a_input_si_monkey_falla_y_compuestos_no_usan_monkey(self):
+        ok = MagicMock(returncode=0, stdout="", stderr="")
+        with patch.object(xiaomi._monkey, "press", return_value=False) as press, \
+             patch.object(xiaomi, "_ejecutar_adb_raw", return_value=ok) as raw:
+            xiaomi.ejecutar_adb_xiaomi("input keyevent 19")
+            xiaomi.ejecutar_adb_xiaomi("input keyevent 176 || input keyevent 82")
+        press.assert_called_once()
+        self.assertEqual([c[0][1] for c in raw.call_args_list],
+                         ["input keyevent 19", "input keyevent 176 || input keyevent 82"])
+
+    def test_monkey_sin_conexion_lo_arranca_una_vez_por_ventana(self):
+        mk = xiaomi._MonkeyKeys()
+        with patch.object(xiaomi.subprocess, "run", side_effect=OSError("sin adb")), \
+             patch.object(xiaomi._adb_shell, "exec") as ex:
+            self.assertFalse(mk.press("10.0.0.9", "19"))
+            self.assertFalse(mk.press("10.0.0.9", "19"))
+        ex.assert_called_once()
+        self.assertIn("pidof com.android.commands.monkey", ex.call_args[0][1])
+        self.assertIn("monkey --port 1080", ex.call_args[0][1])
 
     def test_apagar_xiaomi_restores_backlight_and_uses_keycode_sleep(self):
         with patch.object(xiaomi, "cancelar_temporizador_xiaomi"), \
@@ -289,15 +317,15 @@ class TestTimersScheduler(unittest.TestCase):
 class TestDiscoveryStreamingAndAcestream(unittest.TestCase):
     def test_elegir_ip_por_mac_filters_foreign_devices(self):
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
-            chosen = discovery._elegir_ip_por_mac(["192.168.1.50", "192.168.1.172"], "50:e4:78:af:b2:e7")
+            chosen = discovery._elegir_ip_por_mac(["192.168.1.50", "192.168.1.172"], "AA:BB:CC:DD:EE:02")
         self.assertEqual(chosen, "192.168.1.172")
 
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
-            none_chosen = discovery._elegir_ip_por_mac(["192.168.1.50"], "50:e4:78:af:b2:e7")
+            none_chosen = discovery._elegir_ip_por_mac(["192.168.1.50"], "AA:BB:CC:DD:EE:02")
         self.assertIsNone(none_chosen)
 
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=[]):
-            self.assertIsNone(discovery._elegir_ip_por_mac(["192.168.1.50"], "50:e4:78:af:b2:e7"))
+            self.assertIsNone(discovery._elegir_ip_por_mac(["192.168.1.50"], "AA:BB:CC:DD:EE:02"))
 
     def test_streaming_does_not_hijack_youtube_searches(self):
         es_tv, dial, plat, _ = streaming.resolver_canal_o_plataforma("discovery", "youtube")
@@ -614,6 +642,39 @@ class TestGuestTunnelAndSecurity(unittest.TestCase):
         )
         self.assertEqual(st_funnel, 403)
 
+
+    def test_csrf_cross_site_bloqueado_en_api(self):
+        lan = {"Host": "192.168.1.158:8899"}
+        with patch.object(server.MandoHandler, "ejecutar_comando") as ejecutar:
+            st, _, _ = self._raw_request("GET", "/api/action?cmd=apagar&target=ambas", dict(lan, **{"Sec-Fetch-Site": "cross-site"}))
+            st_post, _, _ = self._raw_request("POST", "/api/action?cmd=apagar&target=ambas", dict(lan, **{"Sec-Fetch-Site": "cross-site"}))
+        self.assertEqual(st, 403)
+        self.assertEqual(st_post, 403)
+        ejecutar.assert_not_called()
+        # La PWA (same-origin) y Atajos (sin cabecera) siguen funcionando
+        st_same, _, _ = self._raw_request("GET", "/api/guest/tunnel", dict(lan, **{"Sec-Fetch-Site": "same-origin"}))
+        st_none, _, _ = self._raw_request("GET", "/api/guest/tunnel", lan)
+        self.assertEqual((st_same, st_none), (200, 200))
+
+    def test_qr_se_genera_en_local_sin_servicios_externos(self):
+        html = server._leer_web("index.html").decode("utf-8")
+        self.assertNotIn("qrserver", html)
+        self.assertIn('src="/qrcode.js"', html)
+        st, hdrs, body = self._raw_request("GET", "/qrcode.js", {"Host": "192.168.1.158:8899"})
+        self.assertEqual(st, 200)
+        self.assertIn(b"var qrcode", body)
+
+class TestConfigEnv(unittest.TestCase):
+    def test_cargar_env_no_pisa_entorno_e_ignora_comentarios(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / ".env"
+            ruta.write_text('# comentario\nMANDO_T_A="1.2.3.4"\nMANDO_T_B=nuevo\nbasura\n', encoding="utf-8")
+            with patch.dict("os.environ", {"MANDO_T_B": "previo"}, clear=False):
+                config.cargar_env(str(ruta))
+                config.cargar_env(str(Path(d) / "no-existe"))
+                import os
+                self.assertEqual(os.environ["MANDO_T_A"], "1.2.3.4")
+                self.assertEqual(os.environ["MANDO_T_B"], "previo")
 
 class TestSiriNaturalLanguage(unittest.TestCase):
     def test_parsear_frase_siri_15_casos(self):

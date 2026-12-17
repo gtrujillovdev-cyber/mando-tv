@@ -405,6 +405,7 @@ class MandoHandler(BaseHTTPRequestHandler):
             "encender": "⚡ Encendiendo...", "apagar": "🔌 Apagando...",
             "set_brillo": f"☀️ Brillo: {val}%", "set_volumen": f"🔊 Vol: {val}%",
             "smarttube": "📺 SmartTube",
+            "ir_salon": "🛋️ Pasando al salón...", "ir_cuarto": "🛏️ Pasando al cuarto...",
             "audio_sharp": "📢 Barra Sharp (ARC)", "audio_tv": "📺 Altavoces TV",
         }
         mensaje = labels.get(cmd, f"{cmd.upper()}")
@@ -1060,7 +1061,13 @@ class MandoHandler(BaseHTTPRequestHandler):
         return True
 
     def ejecutar_comando(self, cmd: str, target: str, val: str = "0") -> str:
-        if cmd == "encender":
+        if cmd == "ir_salon":
+            return scenes.ir_salon()
+
+        elif cmd == "ir_cuarto":
+            return scenes.ir_cuarto()
+
+        elif cmd == "encender":
             self._run_target(target, encender_lg, encender_xiaomi)
             return "Encendido enviado"
 

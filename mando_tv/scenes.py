@@ -1,5 +1,6 @@
 """Escenas conjuntas y control del Mac anfitrión."""
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from .config import Color
 from .lg import apagar_lg, cancelar_temporizador_lg, encender_lg, lg_cine, lg_descanso, lg_dia, lg_juego, lg_noche
 from .xiaomi import apagar_xiaomi, cancelar_temporizador_xiaomi, encender_xiaomi, xiaomi_cine, xiaomi_descanso, xiaomi_dia, xiaomi_juego, xiaomi_noche
@@ -8,6 +9,30 @@ from .xiaomi import apagar_xiaomi, cancelar_temporizador_xiaomi, encender_xiaomi
 def encender_ambas():
     encender_lg()
     encender_xiaomi()
+
+
+def _paralelo(fn_a, fn_b):
+    """Lanza las dos acciones a la vez (una por tele) y devuelve sus resultados."""
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        fa, fb = ex.submit(fn_a), ex.submit(fn_b)
+        return fa.result(), fb.result()
+
+
+def ir_salon() -> str:
+    """Un botón: apaga la Xiaomi (cuarto) y enciende la LG (salón) en paralelo."""
+    _, lg_ok = _paralelo(apagar_xiaomi, encender_lg)
+    if lg_ok is False:
+        return "ERROR: Xiaomi apagada, pero la LG no respondió"
+    return "🛋️ Salón: LG encendida, Xiaomi apagada"
+
+
+def ir_cuarto() -> str:
+    """Un botón: apaga la LG y prueba a despertar la Xiaomi (espera ~6 s en encender_xiaomi)."""
+    _, xm_ok = _paralelo(apagar_lg, encender_xiaomi)
+    if xm_ok is False:
+        # shortcut: sin WoL operativo en la Xiaomi (Wi-Fi apagado en standby); quitar el aviso cuando funcione
+        return "ERROR: LG apagada. La Xiaomi no responde: enciéndela con el mando físico"
+    return "🛏️ Cuarto: Xiaomi encendida, LG apagada"
 
 
 def modo_noche(minutos: float = 90.0):

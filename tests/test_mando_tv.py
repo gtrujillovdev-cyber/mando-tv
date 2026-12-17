@@ -16,6 +16,23 @@ if str(ROOT) not in sys.path:
 from mando_tv import acestream, discovery, guest_tunnel, lg, metrics, server, siri_nl, streaming, timers, xiaomi
 
 
+class TestEscenas(unittest.TestCase):
+    def test_ir_salon_apaga_xiaomi_y_enciende_lg(self):
+        from mando_tv import scenes
+        with patch.object(scenes, "apagar_xiaomi") as off, patch.object(scenes, "encender_lg", return_value=True) as on:
+            msg = scenes.ir_salon()
+        off.assert_called_once(); on.assert_called_once()
+        self.assertFalse(msg.startswith("ERROR"))
+
+    def test_ir_cuarto_avisa_si_la_xiaomi_no_responde(self):
+        from mando_tv import scenes
+        with patch.object(scenes, "apagar_lg") as off, patch.object(scenes, "encender_xiaomi", return_value=False):
+            msg = scenes.ir_cuarto()
+        off.assert_called_once()
+        self.assertTrue(msg.startswith("ERROR"))
+        self.assertIn("mando físico", msg)
+
+
 class TestXiaomiControl(unittest.TestCase):
     def setUp(self):
         xiaomi.invalidar_cache_xiaomi()
@@ -53,6 +70,29 @@ class TestXiaomiControl(unittest.TestCase):
         self.assertIn("input keyevent 224", cmd)
         self.assertIn("picture_backlight 50", cmd)
         self.assertIn("screen_brightness 128", cmd)
+
+    def test_parse_media_session_volume_conserva_mute_cacheado(self):
+        xiaomi._info_cache["muted"] = True
+        p = xiaomi._parsear_estado_xiaomi(
+            "mWakefulness=Awake\nDisplay Power: state=ON\n---AUDIO---\n"
+            "volume is 9 in range [0..15]\n---PIC---\nP:50\nB:128\n"
+        )
+        self.assertEqual((p["volume_raw"], p["volume_max"], p["volume"]), (9, 15, 60))
+        self.assertTrue(p["muted"])
+
+    def test_sondeo_solo_usa_dumpsys_audio_cada_minuto(self):
+        xiaomi._audio_full_ts = 0.0
+        ok = MagicMock(returncode=0, stdout="mWakefulness=Awake\nvolume is 3 in range [0..15]\nP:50\n")
+        with patch.object(xiaomi.discovery, "puerto_abierto", return_value=True), \
+             patch.object(xiaomi, "sanear_ajustes_xiaomi_si_necesario"), \
+             patch.object(xiaomi, "ejecutar_adb_xiaomi", return_value=ok) as mock_adb:
+            xiaomi.estado_y_info_xiaomi()
+            xiaomi.invalidar_cache_xiaomi()
+            xiaomi.estado_y_info_xiaomi()
+        primera, segunda = (c[0][0] for c in mock_adb.call_args_list)
+        self.assertIn("dumpsys audio", primera)
+        self.assertNotIn("dumpsys audio", segunda)
+        self.assertIn("media_session volume --stream 3 --get", segunda)
 
     def test_parse_dumpsys_audio_max100_max15_muted_and_dreaming_states(self):
         sample_100 = (

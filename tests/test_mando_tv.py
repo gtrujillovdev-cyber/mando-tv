@@ -472,6 +472,10 @@ class TestServerResilience(unittest.TestCase):
             "iniciarGestosHojas", "toggleGuestTunnel", "manifest.webmanifest",
         ):
             self.assertIn(token, index_html)
+        # Sin aspa: las hojas se cierran con el dock (alterna) o tocando el fondo
+        self.assertNotIn("sheet-close", index_html)
+        self.assertIn("_activeSheet === id && !anchor", index_html)
+        self.assertIn("if(event.target===this)cerrarHoja()", index_html)
 
         siri_html = self._call_do_get_raw("/siri")
         self.assertNotIn("cdn.tailwindcss.com", siri_html)

@@ -774,6 +774,8 @@
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 4px;
       flex-shrink: 0;
+      position: relative;
+      z-index: 70; /* por encima del backdrop de las hojas */
     }
 
     .dock-btn {
@@ -806,6 +808,8 @@
       display: flex;
       align-items: flex-end;
       justify-content: center;
+      /* deja libre el dock para cerrar la hoja tocándolo */
+      padding-bottom: calc(clamp(58px, 7.2dvh, 68px) + max(calc(var(--sab) - 16px), 8px) + 16px);
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
@@ -885,19 +889,6 @@
       font-size: 16px;
       font-weight: 800;
       margin: 0;
-    }
-    .sheet-close {
-      width: 32px;
-      height: 32px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      border: 1px solid var(--border-subtle);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 14px;
-      font-weight: 800;
-      color: var(--text-secondary);
     }
 
     .sheet-section-lbl {
@@ -1111,7 +1102,7 @@
         width: min(300px, calc(100% - 132px), 64dvh);
       }
       /* Hojas: centradas y con el alto disponible, cuerpo con scroll interno */
-      .sheet-backdrop { align-items: center; }
+      .sheet-backdrop { align-items: center; padding-bottom: 0; }
       .sheet-panel {
         width: min(640px, calc(100% - 24px));
         max-width: 640px;
@@ -1337,7 +1328,6 @@
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <h2 class="sheet-title">Apps y Canales</h2>
-        <button type="button" onclick="cerrarHoja()" class="sheet-close" aria-label="Cerrar">✕</button>
       </div>
     </div>
 
@@ -1378,7 +1368,6 @@
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <h2 class="sheet-title">Imagen y Sueño</h2>
-        <button type="button" onclick="cerrarHoja()" class="sheet-close" aria-label="Cerrar">✕</button>
       </div>
     </div>
 
@@ -1476,7 +1465,6 @@
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <h2 class="sheet-title">Directo / Acestream</h2>
-        <button type="button" onclick="cerrarHoja()" class="sheet-close" aria-label="Cerrar">✕</button>
       </div>
     </div>
 
@@ -1507,7 +1495,6 @@
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <h2 class="sheet-title">Sistema y Utilidades</h2>
-        <button type="button" onclick="cerrarHoja()" class="sheet-close" aria-label="Cerrar">✕</button>
       </div>
     </div>
 
@@ -2641,6 +2628,7 @@
   }
 
   function abrirHoja(id, anchor) {
+    if (_activeSheet === id && !anchor) { cerrarHoja(); return; } // el dock alterna abrir/cerrar
     vibrar();
     if (_activeSheet && _activeSheet !== id) {
       const prev = document.getElementById(_activeSheet);
@@ -2709,7 +2697,7 @@
       let currentDy = 0;
 
       const esControlExcluido = (target) => {
-        return !!(target && target.closest && target.closest('.sheet-close, input, select, textarea, .fader-box'));
+        return !!(target && target.closest && target.closest('input, select, textarea, .fader-box'));
       };
 
       const aplicarArrastre = (dy) => {

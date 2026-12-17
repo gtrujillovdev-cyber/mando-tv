@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mando_tv import acestream, discovery, guest_tunnel, lg, metrics, server, siri_nl, streaming, timers, xiaomi
+from mando_tv import acestream, config, discovery, guest_tunnel, lg, metrics, server, siri_nl, streaming, timers, xiaomi
 
 
 class TestEscenas(unittest.TestCase):
@@ -289,15 +289,15 @@ class TestTimersScheduler(unittest.TestCase):
 class TestDiscoveryStreamingAndAcestream(unittest.TestCase):
     def test_elegir_ip_por_mac_filters_foreign_devices(self):
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
-            chosen = discovery._elegir_ip_por_mac(["192.168.1.50", "192.168.1.172"], "50:e4:78:af:b2:e7")
+            chosen = discovery._elegir_ip_por_mac(["192.168.1.50", "192.168.1.172"], "AA:BB:CC:DD:EE:02")
         self.assertEqual(chosen, "192.168.1.172")
 
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
-            none_chosen = discovery._elegir_ip_por_mac(["192.168.1.50"], "50:e4:78:af:b2:e7")
+            none_chosen = discovery._elegir_ip_por_mac(["192.168.1.50"], "AA:BB:CC:DD:EE:02")
         self.assertIsNone(none_chosen)
 
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=[]):
-            self.assertIsNone(discovery._elegir_ip_por_mac(["192.168.1.50"], "50:e4:78:af:b2:e7"))
+            self.assertIsNone(discovery._elegir_ip_por_mac(["192.168.1.50"], "AA:BB:CC:DD:EE:02"))
 
     def test_streaming_does_not_hijack_youtube_searches(self):
         es_tv, dial, plat, _ = streaming.resolver_canal_o_plataforma("discovery", "youtube")
@@ -614,6 +614,39 @@ class TestGuestTunnelAndSecurity(unittest.TestCase):
         )
         self.assertEqual(st_funnel, 403)
 
+
+    def test_csrf_cross_site_bloqueado_en_api(self):
+        lan = {"Host": "192.168.1.158:8899"}
+        with patch.object(server.MandoHandler, "ejecutar_comando") as ejecutar:
+            st, _, _ = self._raw_request("GET", "/api/action?cmd=apagar&target=ambas", dict(lan, **{"Sec-Fetch-Site": "cross-site"}))
+            st_post, _, _ = self._raw_request("POST", "/api/action?cmd=apagar&target=ambas", dict(lan, **{"Sec-Fetch-Site": "cross-site"}))
+        self.assertEqual(st, 403)
+        self.assertEqual(st_post, 403)
+        ejecutar.assert_not_called()
+        # La PWA (same-origin) y Atajos (sin cabecera) siguen funcionando
+        st_same, _, _ = self._raw_request("GET", "/api/guest/tunnel", dict(lan, **{"Sec-Fetch-Site": "same-origin"}))
+        st_none, _, _ = self._raw_request("GET", "/api/guest/tunnel", lan)
+        self.assertEqual((st_same, st_none), (200, 200))
+
+    def test_qr_se_genera_en_local_sin_servicios_externos(self):
+        html = server._leer_web("index.html").decode("utf-8")
+        self.assertNotIn("qrserver", html)
+        self.assertIn('src="/qrcode.js"', html)
+        st, hdrs, body = self._raw_request("GET", "/qrcode.js", {"Host": "192.168.1.158:8899"})
+        self.assertEqual(st, 200)
+        self.assertIn(b"var qrcode", body)
+
+class TestConfigEnv(unittest.TestCase):
+    def test_cargar_env_no_pisa_entorno_e_ignora_comentarios(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / ".env"
+            ruta.write_text('# comentario\nMANDO_T_A="1.2.3.4"\nMANDO_T_B=nuevo\nbasura\n', encoding="utf-8")
+            with patch.dict("os.environ", {"MANDO_T_B": "previo"}, clear=False):
+                config.cargar_env(str(ruta))
+                config.cargar_env(str(Path(d) / "no-existe"))
+                import os
+                self.assertEqual(os.environ["MANDO_T_A"], "1.2.3.4")
+                self.assertEqual(os.environ["MANDO_T_B"], "previo")
 
 class TestSiriNaturalLanguage(unittest.TestCase):
     def test_parsear_frase_siri_15_casos(self):

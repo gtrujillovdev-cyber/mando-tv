@@ -11,7 +11,7 @@ flowchart TD
         Siri["Apple Siri / Shortcuts Voice<br/>'Oye Siri, modo noche en la LG'"]
     end
 
-    subgraph Hub ["⚡ Servidor Mando TV (Mac M4 / Raspberry Pi)"]
+    subgraph Hub ["⚡ Servidor Mando TV (MBP1, macOS)"]
         HTTP["ThreadingHTTPServer (Puerto 8899)<br/>Daemon Worker Pool"]
         Router["Router de Rutas (/api/action, /api/siri, /api/voice)"]
         AsyncDispatcher["Despachador Asíncrono de Hilos<br/>(Latencia HTTP < 15ms)"]
@@ -19,8 +19,8 @@ flowchart TD
     end
 
     subgraph Hardware ["📺 Dispositivos del Salón"]
-        LG["LG 65' Smart TV (webOS)<br/>192.168.1.250 (SSAP WebSocket / WoL)"]
-        Xiaomi["Xiaomi MiTV 55' (Android TV)<br/>192.168.1.238 (ADB TCP/IP 5555)"]
+        LG["LG 65' Smart TV (webOS)<br/>192.168.1.x (SSAP WebSocket / WoL)"]
+        Xiaomi["Xiaomi MiTV 55' (Android TV)<br/>192.168.1.y (ADB TCP/IP 5555)"]
         Soundbar["Barra de Sonido Sharp<br/>(HDMI eARC / ARC + HDMI-CEC SIMPLINK)"]
     end
 
@@ -44,7 +44,7 @@ Durante las pruebas iniciales con `subprocess.run(["adb", ...])`, cada pulsació
 
 *Causa raíz:*
 1. Cada llamada invocaba un subproceso de shell completo.
-2. La reconexión preventiva `adb connect 192.168.1.238:5555` añadía un handshake TCP innecesario en cada evento.
+2. La reconexión preventiva `adb connect <ip-xiaomi>:5555` añadía un handshake TCP innecesario en cada evento.
 3. El servidor HTTP bloqueaba el socket del navegador hasta que el hardware de la televisión terminaba de procesar el comando.
 
 ### La Solución: Desacoplamiento Asíncrono Multi-hilo (<15 ms)

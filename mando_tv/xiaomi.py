@@ -34,7 +34,10 @@ _info_cache: Dict[str, Any] = {
 }
 _info_cache_ts: float = 0.0
 _last_interactive_ts: float = 0.0
-INFO_CACHE_TTL = 5.0
+INFO_CACHE_TTL = 10.0
+# 'dumpsys audio' cuesta ~0,5 s en la TV; solo se lee entero (para Muted) cada AUDIO_FULL_TTL.
+AUDIO_FULL_TTL = 60.0
+_audio_full_ts: float = 0.0
 INFO_NEG_TTL = 3.0
 
 _state_listeners_lock = threading.Lock()
@@ -551,6 +554,8 @@ def xiaomi_volumen(nivel: int, escala_porcentaje: bool = False):
 
 
 def xiaomi_mute():
+    global _audio_full_ts
+    _audio_full_ts = 0.0  # fuerza leer 'Muted' de dumpsys audio en la próxima consulta
     ejecutar_adb_xiaomi("input keyevent 164")
     print(f"{Color.GREEN}[✓] Xiaomi TV: Mute conmutado.{Color.END}")
 
@@ -564,7 +569,7 @@ def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
     vol_raw = 0
     vol_max = _vol_max
     vol_min = _vol_min
-    muted = False
+    muted = bool(_info_cache.get("muted", False))
     audio_device = _info_cache.get("audio_device", "speaker")
     backlight = 0
     raw_pic_backlight: Optional[int] = None
@@ -610,6 +615,13 @@ def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
             if m:
                 vol_raw = int(m.group(1))
                 leyo_audio_dumpsys = True
+        elif "volume is " in s:
+            # Salida real de 'cmd media_session volume --stream 3 --get': "[v] volume is 7 in range [0..15]"
+            m = re.search(r"volume is (\d+) in range \[(\d+)\.\.(\d+)\]", s)
+            if m and int(m.group(3)) > 0:
+                vol_raw, vol_min, vol_max = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                _vol_min, _vol_max = vol_min, vol_max
+                leyo_audio_dumpsys = True
         elif s.startswith("Devices:"):
             audio_device = s.split(":", 1)[1].strip() or audio_device
         elif s.startswith("P:"):
@@ -636,6 +648,10 @@ def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
         vol_raw = legacy_vol_raw
         denom = float(vol_max) if vol_max > 0 else 100.0
         vol = max(0, min(100, round((legacy_vol_raw / denom) * 100.0)))
+    else:
+        # Sin lectura de audio (comando fallido o formato inesperado): conservar el último volumen, no poner 0
+        vol = int(_info_cache.get("volume", 0))
+        vol_raw = int(_info_cache.get("volume_raw", 0))
 
     if wake_state == "asleep" or display_state == "off":
         awake = False
@@ -658,7 +674,7 @@ def _parsear_estado_xiaomi(stdout: str) -> Dict[str, Any]:
 
 def estado_y_info_xiaomi() -> Dict[str, Any]:
     """Devuelve estado real (on/booting/standby), volumen dinámico y retroiluminación."""
-    global _info_cache, _info_cache_ts
+    global _info_cache, _info_cache_ts, _audio_full_ts
     ahora = time.time()
     if ahora - _info_cache_ts < INFO_CACHE_TTL and _info_cache_ts > 0:
         return dict(_info_cache)
@@ -683,10 +699,15 @@ def estado_y_info_xiaomi() -> Dict[str, Any]:
 
     sanear_ajustes_xiaomi_si_necesario()
 
+    audio_full = (ahora - _audio_full_ts) >= AUDIO_FULL_TTL
+    cmd_audio = (
+        'dumpsys audio | awk \'/- STREAM_MUSIC:/{f=1;print;next} f && /^- STREAM_/{exit} f{print}\'; '
+        if audio_full else 'cmd media_session volume --stream 3 --get 2>/dev/null; '
+    )
     cmd_estado = (
         'dumpsys power | grep -E "mWakefulness=|Display Power: state=" | head -n 4; '
         'echo "---AUDIO---"; '
-        'dumpsys audio | awk \'/- STREAM_MUSIC:/{f=1;print;next} f && /^- STREAM_/{exit} f{print}\'; '
+        + cmd_audio +
         'echo "---PIC---"; '
         'echo "P:$(settings get global picture_backlight 2>/dev/null)"; '
         'echo "B:$(settings get system screen_brightness 2>/dev/null)"'
@@ -722,6 +743,8 @@ def estado_y_info_xiaomi() -> Dict[str, Any]:
         return dict(_info_cache)
 
     parsed = _parsear_estado_xiaomi(res.stdout)
+    if audio_full:
+        _audio_full_ts = ahora
     is_on = parsed["is_on"]
     state = "on" if is_on else ("booting" if (ahora - _wol_ts < BOOT_SEGUNDOS) else "standby")
     _info_cache = {

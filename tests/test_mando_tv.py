@@ -479,14 +479,14 @@ class TestServerResilience(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertIn("Arriba", res["mensaje"])
 
-        data = self._call_do_get("/api/action?cmd=solo_audio&target=xiaomi")
+        data = self._call_do_post("/api/action?cmd=solo_audio&target=xiaomi", {})
         self.assertFalse(data["ok"])
         self.assertIn("LG", data["mensaje"])
 
     def test_api_action_noche_uses_custom_timer_label(self):
         with patch.object(server.MandoHandler, "ejecutar_comando"):
-            d45 = self._call_do_get("/api/action?cmd=noche&target=lg&val=45")
-            d0 = self._call_do_get("/api/action?cmd=noche&target=lg&val=0")
+            d45 = self._call_do_post("/api/action?cmd=noche&target=lg&val=45", {})
+            d0 = self._call_do_post("/api/action?cmd=noche&target=lg&val=0", {})
         self.assertTrue(d45["ok"])
         self.assertIn("45m", d45["mensaje"])
         self.assertTrue(d0["ok"])
@@ -706,13 +706,36 @@ class TestGuestTunnelAndSecurity(unittest.TestCase):
     def test_orden_invalida_no_crea_hilo(self):
         with patch.object(server.threading, "Thread") as hilo:
             for query in ("cmd=cine&target=otro", "cmd=desconocido&target=lg"):
-                self.assertEqual(self._raw_request("GET", "/api/action?" + query, {"Host": "localhost"})[0], 400)
+                self.assertEqual(self._raw_request("POST", "/api/action?" + query, {"Host": "localhost"})[0], 400)
             hilo.assert_not_called()
 
     def test_plazo_conjunto_sin_falso_exito(self):
         with patch.object(server.threading, "Thread") as hilo, patch.object(server.time, "monotonic", side_effect=[0, 0, 9]):
             self.assertEqual(server._ejecutar_paralelo(bool, bool), (False, False))
             self.assertEqual([c.kwargs["timeout"] for c in hilo.return_value.join.call_args_list], [10, 1])
+
+    def test_get_action_no_ejecuta_ni_sin_origin(self):
+        with patch.object(server.MandoHandler, "_handle_action") as action:
+            status, headers, _ = self._raw_request("GET", "/api/action?cmd=apagar", {"Host": "localhost"})
+            self.assertEqual(status, 405)
+            self.assertIn(("Allow", "POST"), headers)
+            action.assert_not_called()
+
+    def test_get_con_cuerpo_cierra_conexion(self):
+        for extra in ({"Content-Length": "1"}, {"Transfer-Encoding": "chunked"},
+                      {"Content-Length": "0", "content-length": "0"}, {"Content-Length": "-1"}):
+            status, headers, _ = self._raw_request("GET", "/", dict(extra, Host="localhost"), b"x")
+            self.assertEqual(status, 400)
+            self.assertIn(("Connection", "close"), headers)
+        self.assertEqual(self._raw_request("GET", "/", {"Host": "localhost", "Content-Length": "0"})[0], 200)
+
+    def test_iphone_zoom_y_accion_post(self):
+        html = server._leer_web("index.html").decode()
+        for field in ("studio-input", "studio-select"):
+            self.assertRegex(html, r"\." + field + r"\s*\{[^}]*font-size:\s*16px;")
+        self.assertNotRegex(html, r"maximum-scale|user-scalable=no")
+        self.assertIn("touch-action: pan-y pinch-zoom", html)
+        self.assertRegex(html, r"fetch\('/api/action',\s*\{\s*method: 'POST'")
 
     def test_csrf_cross_site_bloqueado_en_api(self):
         lan = {"Host": "192.168.1.158:8899"}

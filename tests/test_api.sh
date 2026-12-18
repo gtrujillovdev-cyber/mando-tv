@@ -10,8 +10,9 @@ OK=0; FAIL=0
 
 check() {
     local desc="$1" url="$2" expect="$3"
-    local body
-    body=$(curl -sf --max-time 4 "$url" 2>/dev/null)
+    local body method=GET
+    [[ "$url" == "$BASE/api/action?"* ]] && method=POST
+    body=$(curl -sf -X "$method" --max-time 4 "$url" 2>/dev/null)
     if [ $? -ne 0 ]; then
         echo "FAIL [$desc] -> curl error (servidor caido o TV apagada)"
         FAIL=$((FAIL+1))

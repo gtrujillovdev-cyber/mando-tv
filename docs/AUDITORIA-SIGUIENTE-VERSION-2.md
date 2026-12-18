@@ -36,3 +36,10 @@ git diff --cached --check
 ```
 
 Resultado local de unittest con descubrimiento en tests: 46 pruebas en verde, cero operaciones bloqueadas en la pasada final. Se simularon resolución Xiaomi e IP del anfitrión en AceStream, health y estado. No se ejecutó test_api.sh ni el watchdog.
+
+## Revisión cruzada de Claude · segunda entrega
+
+- iPhone. Los campos studio-input y studio-select pasan de 13 y 12 px a 16 px para evitar el aumento automático al enfocar. Se permite ampliar con dos dedos en el contenedor principal y en el cuerpo desplazable de la hoja. Falta comprobar enfoque y gestos en un iPhone físico.
+- CSRF. La PWA ya usaba POST. GET /api/action devuelve 405 y Allow POST para clientes autorizados, incluso sin Origin. Se mantiene el 403 de origen ajeno. Migrar clientes externos que usen GET. El cambio no cubre otras rutas GET con efectos como Siri.
+- HTTP persistente. GET con longitud distinta de 0, duplicada o con Transfer-Encoding devuelve 400 y cierra la conexión para que los bytes pendientes no se procesen como otra petición.
+- Evidencia local. 49 pruebas con python3 -B scripts/test_offline.py, sin intentos bloqueados. bash -n tests/test_api.sh y git diff --cached --check correctos. El script de integración se adaptó a POST sin ejecutarlo.

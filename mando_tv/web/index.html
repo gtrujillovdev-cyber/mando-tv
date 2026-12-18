@@ -193,7 +193,7 @@
       justify-content: flex-start;
       gap: clamp(8px, 1.2dvh, 14px);
       overflow: hidden;
-      touch-action: none;
+      touch-action: pinch-zoom;
     }
 
     /* 1. CABECERA */
@@ -867,7 +867,7 @@
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
-      touch-action: pan-y;
+      touch-action: pan-y pinch-zoom;
     }
 
     .sheet-handle {
@@ -914,7 +914,7 @@
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
       color: var(--text-primary);
-      font-size: 12px;
+      font-size: 16px;
       font-weight: 700;
       outline: none;
     }
@@ -927,7 +927,7 @@
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
       color: var(--text-primary);
-      font-size: 13px;
+      font-size: 16px;
       font-weight: 600;
       outline: none;
     }

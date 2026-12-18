@@ -545,6 +545,14 @@ class MandoHandler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
 
         try:
+            # No dejar bytes pendientes que HTTP/1.1 pueda leer como otra petición.
+            headers = getattr(self, "headers", {})
+            lengths = [v for k, v in headers.items() if k.lower() == "content-length"]
+            if lengths not in ([], ["0"]) or any(k.lower() == "transfer-encoding" for k in headers):
+                self.close_connection = True
+                self._enviar_respuesta(b'{"ok":false,"error":"GET con cuerpo"}', "application/json",
+                                       codigo=400, extra_headers={"Connection": "close"})
+                return
             ok_ext, extra_hdrs = self._verificar_acceso_externo(url, is_post=False)
             if not ok_ext:
                 return
@@ -656,8 +664,8 @@ class MandoHandler(BaseHTTPRequestHandler):
                 self._enviar_respuesta(payload_bytes, "application/json")
 
             elif url.path == "/api/action":
-                qs = urllib.parse.parse_qs(url.query)
-                self._handle_action(qs)
+                self._enviar_respuesta(b'{"ok":false,"mensaje":"Usa POST"}', "application/json",
+                                       codigo=405, extra_headers={"Allow": "POST"})
 
             elif url.path == "/api/voice":
                 qs = urllib.parse.parse_qs(url.query)

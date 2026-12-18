@@ -24,7 +24,7 @@ flowchart TD
         Soundbar["Barra de Sonido Sharp<br/>(HDMI eARC / ARC + HDMI-CEC SIMPLINK)"]
     end
 
-    iPhone -->|HTTP GET /api/action| HTTP
+    iPhone -->|HTTP POST /api/action| HTTP
     Siri -->|HTTP GET /api/siri| HTTP
     HTTP --> Router --> AsyncDispatcher
     AsyncDispatcher --> StateEngine

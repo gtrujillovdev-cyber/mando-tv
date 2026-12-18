@@ -181,13 +181,16 @@ def _resolver_ip(nombre: str, forzar: bool = False) -> str:
         if not forzar and (ahora - st["ts_fail"] < 10.0):
             return ip_actual
 
-    if not forzar and puerto_abierto(ip_actual, puerto, timeout=0.15):
+    abierta = not forzar and puerto_abierto(ip_actual, puerto, timeout=0.15)
+    # DHCP puede reasignar la IP antigua a otro equipo con el mismo puerto.
+    conocidas = obtener_ips_arp_por_mac(mac) if mac and (not abierta or nombre == "lg") else []
+    if abierta and (not conocidas or ip_actual in conocidas):
         with _lock:
             _estado[nombre]["ts_ok"] = time.time()
             _estado[nombre]["ts_fail"] = 0.0
         return ip_actual
 
-    for ip in obtener_ips_arp_por_mac(mac):
+    for ip in conocidas:
         if puerto_abierto(ip, puerto, timeout=0.15):
             with _lock:
                 _actualizar_ip(nombre, ip)

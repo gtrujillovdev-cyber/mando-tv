@@ -136,7 +136,7 @@ Todo funciona con mocks: no hace falta tener las teles. GitHub Actions los ejecu
 
 | Ruta | Uso |
 |---|---|
-| `GET/POST /api/action?cmd=…&target=lg\|xiaomi\|ambas&val=…` | Mando táctil (`encender`, `apagar`, `vol_up`, `noche`, `ir_salon`...) |
+| `POST /api/action?cmd=…&target=lg\|xiaomi\|ambas&val=…` | Mando táctil (`encender`, `apagar`, `vol_up`, `noche`, `ir_salon`...) |
 | `GET /api/siri?action=…&target=…` | Atajos de Siri; responde texto en español para que Siri lo lea |
 | `GET /api/siri/nl?q=…` | Frase en lenguaje natural |
 | `GET /api/status` | Estado de ambas teles (JSON) |

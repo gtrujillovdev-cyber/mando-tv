@@ -22,8 +22,8 @@ def ir_salon() -> str:
     """Un botón: apaga la Xiaomi (cuarto) y enciende la LG (salón) en paralelo."""
     _, lg_ok = _paralelo(apagar_xiaomi, encender_lg)
     if lg_ok is False:
-        return "ERROR: Xiaomi apagada, pero la LG no respondió"
-    return "🛋️ Salón: LG encendida, Xiaomi apagada"
+        return "ERROR: LG sin respuesta. Apagado Xiaomi solicitado"
+    return "🛋️ Salón: Encendido LG y apagado Xiaomi solicitados"
 
 
 def ir_cuarto() -> str:
@@ -32,7 +32,7 @@ def ir_cuarto() -> str:
     if xm_ok is False:
         # shortcut: sin WoL operativo en la Xiaomi (Wi-Fi apagado en standby); quitar el aviso cuando funcione
         return "ERROR: Xiaomi no responde. Usa el mando físico"
-    return "🛏️ Cuarto: Xiaomi encendida, LG apagada"
+    return "🛏️ Cuarto: Encendido Xiaomi y apagado LG solicitados"
 
 
 def modo_noche(minutos: float = 90.0):

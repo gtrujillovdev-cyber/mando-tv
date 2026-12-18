@@ -1,6 +1,7 @@
 """Ejecuta unittest desde la raíz y detecta accesos accidentales incluso si se captura OSError."""
 import sys
 import unittest
+import uuid  # noqa: F401  En Linux con Python 3.8 ejecuta `uname -p` al importarse; debe ocurrir antes del guardián.
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

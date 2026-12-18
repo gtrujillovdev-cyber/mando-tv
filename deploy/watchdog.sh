@@ -14,17 +14,18 @@ LOG_FILE="$LOG_DIR/mando_tv.log"
 mkdir -p "$LOG_DIR"
 cd "$APP_DIR" || exit 1
 
-PULSO_OK=false
-if pgrep -f "[m]ando_tv" >/dev/null 2>&1; then
-    if curl -s --max-time 2.5 http://127.0.0.1:8899/api/health >/dev/null 2>&1; then
-        PULSO_OK=true
-    fi
+PROCESO='[pP]ython([0-9.]+)?( -u)? -m mando_tv$'
+if curl -fs --max-time 2.5 http://127.0.0.1:8899/api/health >/dev/null 2>&1; then
+    exit 0
 fi
 
-if [ "$PULSO_OK" = false ]; then
-    echo "[$(date "+%Y-%m-%d %H:%M:%S")] [WATCHDOG] mando_tv no responde o no detectado. Reiniciando..." >> "$LOG_FILE"
-    pkill -9 -f "[m]ando_tv" >/dev/null 2>&1 || true
-    sleep 1
-    nohup /usr/bin/python3 -u -m mando_tv >> "$LOG_FILE" 2>&1 &
-    echo "[$(date "+%Y-%m-%d %H:%M:%S")] [WATCHDOG] Proceso relanzado con PID $!" >> "$LOG_FILE"
+echo "[$(date)] [WATCHDOG] Fallo de salud. Reiniciando..." >> "$LOG_FILE"
+pkill -TERM -f "$PROCESO" >/dev/null 2>&1 || true
+sleep 1
+# launchd puede haberlo relanzado ya.
+if pgrep -f "$PROCESO" >/dev/null 2>&1; then
+    echo "[$(date)] [WATCHDOG] Proceso presente tras TERM. Se evita duplicarlo." >> "$LOG_FILE"
+    exit 0
 fi
+nohup /usr/bin/python3 -u -m mando_tv >> "$LOG_FILE" 2>&1 &
+echo "[$(date)] [WATCHDOG] Arranque solicitado con PID $!" >> "$LOG_FILE"

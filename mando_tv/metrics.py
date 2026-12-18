@@ -13,6 +13,7 @@ _MAX_SAMPLES = 200
 _SAMPLES: Dict[str, Deque[Tuple[float, str, float, float, bool, str]]] = {
     "lg": deque(maxlen=_MAX_SAMPLES),
     "xiaomi": deque(maxlen=_MAX_SAMPLES),
+    "xiaomi_drops": deque(maxlen=_MAX_SAMPLES),
     "http": deque(maxlen=_MAX_SAMPLES),
 }
 

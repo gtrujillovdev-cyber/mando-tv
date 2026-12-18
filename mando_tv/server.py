@@ -180,7 +180,7 @@ def _consultar_estado_xiaomi() -> Dict[str, Any]:
 
 def _ejecutar_paralelo(fn_lg: Callable[[], Any], fn_xm: Callable[[], Any]) -> Tuple[Any, Any]:
     """Ejecuta acciones de LG y Xiaomi concurrentemente y espera ambas."""
-    res: Dict[str, Any] = {"lg": True, "xm": True}
+    res: Dict[str, Any] = {"lg": False, "xm": False}
 
     def _run_lg():
         try:
@@ -198,8 +198,9 @@ def _ejecutar_paralelo(fn_lg: Callable[[], Any], fn_xm: Callable[[], Any]) -> Tu
     t2 = threading.Thread(target=_run_xm, daemon=True)
     t1.start()
     t2.start()
-    t1.join(timeout=10.0)
-    t2.join(timeout=10.0)
+    limite = time.monotonic() + 10.0
+    for hilo in (t1, t2):
+        hilo.join(timeout=max(0.0, limite - time.monotonic()))
     return res["lg"], res["xm"]
 
 
@@ -268,9 +269,14 @@ class MandoHandler(BaseHTTPRequestHandler):
         for h in ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "x-forwarded-host", "tailscale-funnel-request"):
             if self._header_ci(h):
                 return True
+        peer = getattr(self, "client_address", None)
+        if peer:
+            ip = ipaddress.ip_address(peer[0])
+            if not (ip.is_private or ip.is_loopback or ip in _TAILSCALE_CGNAT):
+                return True
         raw_host = self._header_ci("host").strip()
         if not raw_host:
-            return False
+            return bool(peer)
         if raw_host.startswith("["):
             host = raw_host[1:].split("]", 1)[0]
         else:
@@ -307,7 +313,11 @@ class MandoHandler(BaseHTTPRequestHandler):
     ) -> Tuple[bool, Optional[Dict[str, str]]]:
         path = url.path
         # CSRF: una web ajena no puede disparar /api/*; la PWA (same-origin) y Atajos no envían cross-site.
-        if path.startswith("/api/") and self._header_ci("sec-fetch-site").strip().lower() == "cross-site":
+        site = self._header_ci("sec-fetch-site").strip().lower()
+        origin = self._header_ci("origin").strip().lower()
+        host = self._header_ci("host").strip().lower()
+        foreign = origin and origin not in ("http://" + host, "https://" + host)
+        if path.startswith("/api/") and (foreign or site in ("cross-site", "same-site")):
             self._enviar_respuesta(
                 json.dumps({"ok": False, "mensaje": "Petición de otro sitio bloqueada"}).encode("utf-8"),
                 "application/json",
@@ -322,7 +332,7 @@ class MandoHandler(BaseHTTPRequestHandler):
             return True, None
 
         if (
-            path == "/api/guest/tunnel"
+            path in ("/api/guest/tunnel", "/api/health")
             or path in ("/siri", "/siri.html", "/api/siri", "/api/siri/nl", "/api/shortcut")
         ):
             if path.startswith("/api/"):
@@ -367,24 +377,24 @@ class MandoHandler(BaseHTTPRequestHandler):
 
     def _parse_post_params(self, query_str: str) -> Dict[str, List[str]]:
         params = urllib.parse.parse_qs(query_str)
-        try:
-            length = int(self.headers.get("Content-Length", "0") or "0")
-        except ValueError:
-            length = 0
-        if 0 < length <= 65536:
-            body = self.rfile.read(length)
-            ctype = (self.headers.get("Content-Type") or "").lower()
-            if "application/json" in ctype:
-                try:
-                    obj = json.loads(body.decode("utf-8"))
-                    if isinstance(obj, dict):
-                        for k, v in obj.items():
-                            params[str(k)] = [str(v)]
-                except Exception:
-                    pass
+        lengths = [v for k, v in self.headers.items() if k.lower() == "content-length"]
+        length = lengths[0] if lengths else "0"
+        if (len(lengths) > 1 or self._header_ci("transfer-encoding")
+                or not length.isascii() or not length.isdecimal() or int(length) > 65536):
+            raise ValueError
+        size = int(length)
+        if size:
+            body = self.rfile.read(size)
+            if len(body) != size:
+                raise ValueError
+            raw = body.decode("utf-8")
+            if "application/json" in self._header_ci("content-type").lower():
+                obj = json.loads(raw)
+                if not isinstance(obj, dict):
+                    raise ValueError
+                params.update({k: [str(v)] for k, v in obj.items()})
             else:
-                parsed = urllib.parse.parse_qs(body.decode("utf-8", errors="ignore"))
-                params.update(parsed)
+                params.update(urllib.parse.parse_qs(raw))
         return params
 
     def _handle_action(self, qs: Dict[str, List[str]]) -> None:
@@ -400,10 +410,11 @@ class MandoHandler(BaseHTTPRequestHandler):
 
         try:
             _noche_m = int(float(val)) if cmd == "noche" else 90
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             _noche_m = 90
         _noche_lbl = f"🌙 Modo Noche (6% + {_noche_m}m)" if _noche_m > 0 else "🌙 Modo Noche (6% · Sin temp.)"
         labels = {
+            "cancelar_timer": "Cancelando temporizador",
             "vol_up": "Volumen +", "vol_down": "Volumen -", "mute": "Mute",
             "ch_up": "Canal +", "ch_down": "Canal -",
             "up": "▲ Arriba", "down": "▼ Abajo", "left": "◄ Izquierda", "right": "► Derecha", "enter": "OK",
@@ -417,6 +428,9 @@ class MandoHandler(BaseHTTPRequestHandler):
             "ir_salon": "🛋️ Pasando al salón...", "ir_cuarto": "🛏️ Pasando al cuarto...",
             "audio_sharp": "📢 Barra Sharp (ARC)", "audio_tv": "📺 Altavoces TV",
         }
+        if target not in ("lg", "xiaomi", "ambas") or cmd not in labels:
+            self._enviar_respuesta(b'{"ok":false,"mensaje":"Orden o destino desconocido"}', "application/json", codigo=400)
+            return
         mensaje = labels.get(cmd, f"{cmd.upper()}")
         payload = json.dumps({"ok": True, "mensaje": mensaje}).encode("utf-8")
         self._enviar_respuesta(payload, "application/json")
@@ -502,16 +516,23 @@ class MandoHandler(BaseHTTPRequestHandler):
         try:
             ok_ext, _ = self._verificar_acceso_externo(url, is_post=True)
             if not ok_ext:
+                self.close_connection = True
+                return
+            try:
+                qs = self._parse_post_params(url.query)
+            except (ValueError, RecursionError):
+                self.close_connection = True
+                self._enviar_respuesta(b'{"ok":false,"error":"POST invalido"}', "application/json", codigo=400)
                 return
             if url.path == "/api/action":
-                qs = self._parse_post_params(url.query)
                 self._handle_action(qs)
             elif url.path == "/api/voice":
-                qs = self._parse_post_params(url.query)
                 self._handle_voice(qs)
             elif url.path == "/api/guest/tunnel":
-                qs = self._parse_post_params(url.query)
-                action = (qs.get("action", ["start"])[0] or "start").strip().lower()
+                action = qs.get("action", [""])[0].strip().lower()
+                if action not in ("start", "stop"):
+                    self._enviar_respuesta(b'{"ok":false,"error":"Accion requerida"}', "application/json", codigo=400)
+                    return
                 res = guest_tunnel.stop_tunnel() if action == "stop" else guest_tunnel.start_tunnel(PUERTO)
                 self._enviar_respuesta(json.dumps(res).encode("utf-8"), "application/json")
             else:
@@ -660,11 +681,9 @@ class MandoHandler(BaseHTTPRequestHandler):
                     "INFO",
                     "siri_nl",
                     "Comando natural procesado",
-                    text=text,
                     action=parsed["action"],
                     target=parsed["target"],
                     platform=parsed["platform"],
-                    q=parsed["q"],
                 )
                 self._enviar_respuesta(respuesta_siri.encode("utf-8"), "text/plain; charset=utf-8")
 
@@ -1069,7 +1088,7 @@ class MandoHandler(BaseHTTPRequestHandler):
     def _run_target(self, target: str, fn_lg: Optional[Callable[[], Any]], fn_xm: Optional[Callable[[], Any]]) -> bool:
         if target == "ambas" and fn_lg and fn_xm:
             ok_lg, ok_xm = _ejecutar_paralelo(fn_lg, fn_xm)
-            return bool(ok_lg is not False or ok_xm is not False)
+            return bool(ok_lg is not False and ok_xm is not False)
         if target in ["lg", "ambas"] and fn_lg:
             return fn_lg() is not False
         if target in ["xiaomi", "ambas"] and fn_xm:
@@ -1084,7 +1103,8 @@ class MandoHandler(BaseHTTPRequestHandler):
             return scenes.ir_cuarto()
 
         elif cmd == "encender":
-            self._run_target(target, encender_lg, encender_xiaomi)
+            if not self._run_target(target, encender_lg, encender_xiaomi):
+                return "ERROR: Encendido sin confirmar"
             return "Encendido enviado"
 
         elif cmd == "apagar":

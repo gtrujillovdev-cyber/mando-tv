@@ -357,10 +357,11 @@ class _XiaomiDispatcher:
             self._ensure_worker()
             # Evitar acumulación de auto-repetición: máx 4 comandos en cola
             if len(self._p0) >= 4 and any(item[0] == op_name for item in self._p0):
-                metrics.record_op("xiaomi", op_name, 0.0, 0.0, True, "coalesced_drop")
+                metrics.record_op("xiaomi_drops", op_name, 0.0, 0.0, False, "coalesced_drop")
                 return False
             if len(self._p0) >= 6:
-                self._p0.popleft()
+                discarded, _, _ = self._p0.popleft()
+                metrics.record_op("xiaomi_drops", discarded, 0.0, 0.0, False, "queue_full")
             self._p0.append((op_name, time.perf_counter(), fn))
             self._cond.notify()
             return True
@@ -407,7 +408,12 @@ def despachar_tecla(op_name: str, comando_shell: str) -> None:
     """Encola una pulsación en la cola prioritaria FIFO acotada de Xiaomi."""
     global _last_interactive_ts
     _last_interactive_ts = time.time()
-    _dispatcher.enqueue_key(op_name, lambda: ejecutar_adb_xiaomi(comando_shell, timeout=2.0))
+
+    def pulsar() -> bool:
+        result = ejecutar_adb_xiaomi(comando_shell, timeout=2.0)
+        return result is not None and result.returncode == 0
+
+    _dispatcher.enqueue_key(op_name, pulsar)
 
 
 def despachar_volumen(pct: int) -> None:

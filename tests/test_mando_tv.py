@@ -36,6 +36,9 @@ class TestEscenas(unittest.TestCase):
 
 class TestXiaomiControl(unittest.TestCase):
     def setUp(self):
+        resolver = patch.object(discovery, "resolver_ip_xiaomi", return_value="192.0.2.2")
+        resolver.start()
+        self.addCleanup(resolver.stop)
         xiaomi.invalidar_cache_xiaomi()
         xiaomi._adb_conectado = True
         xiaomi._adb_saneado = False
@@ -43,6 +46,28 @@ class TestXiaomiControl(unittest.TestCase):
         xiaomi._last_interactive_ts = 0.0
         xiaomi._vol_min = 0
         xiaomi._vol_max = 100
+
+    def test_cola_mide_descartes_fuera_de_latencia(self):
+        cola = xiaomi._XiaomiDispatcher()
+        metrics.reset_metrics()
+        self.addCleanup(metrics.reset_metrics)
+        with patch.object(cola, "_ensure_worker"):
+            for key in "abcdef":
+                self.assertTrue(cola.enqueue_key(key, bool))
+            self.assertFalse(cola.enqueue_key("a", bool))
+            self.assertTrue(cola.enqueue_key("g", bool))
+        devices = metrics.get_health_snapshot()["devices"]
+        self.assertEqual(devices["xiaomi"]["total"], 0)
+        self.assertEqual(devices["http"]["total"], 0)
+        self.assertEqual(devices["xiaomi_drops"]["err"], 2)
+
+    def test_tecla_no_cuenta_desconexion_como_exito(self):
+        with patch.object(xiaomi._dispatcher, "enqueue_key") as enqueue:
+            xiaomi.despachar_tecla("up", "input keyevent 19")
+            pulsar = enqueue.call_args.args[1]
+            for result, ok in [(None, False), (MagicMock(returncode=1), False), (MagicMock(returncode=0), True)]:
+                with patch.object(xiaomi, "ejecutar_adb_xiaomi", return_value=result):
+                    self.assertIs(pulsar(), ok)
 
     def test_keyevent_simple_va_por_monkey_sin_shell(self):
         with patch.object(xiaomi._monkey, "press", return_value=True) as press, \
@@ -315,6 +340,18 @@ class TestTimersScheduler(unittest.TestCase):
 
 
 class TestDiscoveryStreamingAndAcestream(unittest.TestCase):
+    def test_dhcp_lg_prefiere_mac_a_puerto_antiguo_abierto(self):
+        estado = dict(discovery._estado["lg"], ip="192.0.2.1", ts_ok=0, ts_fail=0)
+        with patch.dict(discovery._estado, lg=estado), patch.object(config, "MAC_LG", "aa:bb:cc:dd:ee:ff"), patch.object(
+            config, "IP_LG", estado["ip"]
+        ), patch.object(discovery, "puerto_abierto", return_value=True), patch.object(
+            discovery, "obtener_ips_arp_por_mac", return_value=["192.0.2.2"]
+        ) as arp, patch.object(discovery, "_guardar_ip_json") as guardar:
+            for _ in range(2):
+                self.assertEqual(discovery.resolver_ip_lg(), "192.0.2.2")
+            guardar.assert_called_once()
+            arp.assert_called_once()
+
     def test_elegir_ip_por_mac_filters_foreign_devices(self):
         with patch.object(discovery, "obtener_ips_arp_por_mac", return_value=["192.168.1.172"]):
             chosen = discovery._elegir_ip_por_mac(["192.168.1.50", "192.168.1.172"], "AA:BB:CC:DD:EE:02")
@@ -354,6 +391,7 @@ class TestDiscoveryStreamingAndAcestream(unittest.TestCase):
         self.assertIn("com.wbd.stream", cmd)
         self.assertIn("play.max.com/search", cmd)
 
+    @patch.object(acestream, "_mac_ip", lambda: "192.0.2.3")
     def test_acestream_restarts_proxy_when_hash_changes(self):
         acestream._current_ace_hash = "a" * 40
         new_hash = "b" * 40
@@ -411,6 +449,7 @@ class TestServerResilience(unittest.TestCase):
     def test_protocol_version_is_http_1_1(self):
         self.assertEqual(server.MandoHandler.protocol_version, "HTTP/1.1")
 
+    @patch.object(server, "_ip_local", lambda: "192.0.2.3")
     def test_api_health_returns_metrics_without_network(self):
         metrics.reset_metrics()
         metrics.record_op("lg", "tecla", 0.5, 14.0, True)
@@ -582,6 +621,7 @@ class TestGuestTunnelAndSecurity(unittest.TestCase):
         self.assertTrue(stopped["ok"])
         self.assertFalse(stopped["active"])
 
+    @patch.object(server, "_ip_local", lambda: "192.0.2.3")
     def test_external_access_requires_valid_guest_token_and_blocks_admin_routes(self):
         with patch.dict("os.environ", {"MANDO_PUBLIC_URL": "https://demo-mando.trycloudflare.com"}):
             res = guest_tunnel.start_tunnel(8899, ttl_s=120)
@@ -597,6 +637,11 @@ class TestGuestTunnelAndSecurity(unittest.TestCase):
         self.assertIn(b"Mando TV", body)
         set_cookies = [v for k, v in hdrs if k.lower() == "set-cookie"]
         self.assertTrue(any(f"mando_guest={tok}" in c for c in set_cookies))
+
+        status, _, _ = self._raw_request("GET", "/api/health", {
+            "Host": "demo-mando.trycloudflare.com", "Cookie": "mando_guest=" + tok
+        })
+        self.assertEqual(status, 403)
 
         # 3) Externo con cookie accede a /api/status
         with patch.object(server, "_consultar_estado_lg", return_value={
@@ -642,6 +687,32 @@ class TestGuestTunnelAndSecurity(unittest.TestCase):
         )
         self.assertEqual(st_funnel, 403)
 
+
+    def test_origen_y_peer(self):
+        lan = {"Host": "localhost:8899"}
+        for headers in ({"Origin": "null"}, {"Origin": "http://localhost:9000"}, {"Sec-Fetch-Site": "same-site"}):
+            self.assertEqual(self._raw_request("GET", "/api/guest/tunnel", dict(lan, **headers))[0], 403)
+        self.assertEqual(self._raw_request("GET", "/api/guest/tunnel", dict(lan, Origin="http://localhost:8899"))[0], 200)
+        with patch.object(server.MandoHandler, "client_address", ("8.8.8.8", 123), create=True):
+            self.assertEqual(self._raw_request("GET", "/api/guest/tunnel", lan)[0], 403)
+
+    def test_post_invalido_no_abre_tunel(self):
+        with patch.object(guest_tunnel, "start_tunnel") as start:
+            for length, body in [("0", b""), ("1", b"{"), ("2", b"[]"), ("4", b"{}"), ("65537", b""), ("-1", b"")]:
+                headers = {"Host": "localhost", "Content-Type": "application/json", "Content-Length": length}
+                self.assertEqual(self._raw_request("POST", "/api/guest/tunnel", headers, body)[0], 400)
+            start.assert_not_called()
+
+    def test_orden_invalida_no_crea_hilo(self):
+        with patch.object(server.threading, "Thread") as hilo:
+            for query in ("cmd=cine&target=otro", "cmd=desconocido&target=lg"):
+                self.assertEqual(self._raw_request("GET", "/api/action?" + query, {"Host": "localhost"})[0], 400)
+            hilo.assert_not_called()
+
+    def test_plazo_conjunto_sin_falso_exito(self):
+        with patch.object(server.threading, "Thread") as hilo, patch.object(server.time, "monotonic", side_effect=[0, 0, 9]):
+            self.assertEqual(server._ejecutar_paralelo(bool, bool), (False, False))
+            self.assertEqual([c.kwargs["timeout"] for c in hilo.return_value.join.call_args_list], [10, 1])
 
     def test_csrf_cross_site_bloqueado_en_api(self):
         lan = {"Host": "192.168.1.158:8899"}
